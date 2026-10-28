@@ -13,6 +13,7 @@ import java.awt.GridBagLayout;
 import java.awt.Image;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.awt.event.KeyEvent;
@@ -53,6 +54,7 @@ public class DihCordClientUI extends JFrame {
     public JTextArea sendArea;
     public JLabel msgLabel;
     public String msg = "";
+    private String sendName;
 
     final int COLLAPSE_SPEED = 20;
     Color globalFontColour = Color.BLACK;
@@ -159,6 +161,13 @@ public class DihCordClientUI extends JFrame {
             topBar.add(visMode, BorderLayout.EAST);
             topBar.add(serverListBtn, BorderLayout.WEST);
 
+            //Naming Label for server and current message
+            JLabel statusLabel = new JLabel();
+            statusLabel.setHorizontalAlignment(SwingConstants.CENTER);
+            statusLabel.setFont(statusLabel.getFont().deriveFont(Font.BOLD)); //bold
+            statusLabel.setFont(statusLabel.getFont().deriveFont(20.0f)); //bigg
+            topBar.add(statusLabel, BorderLayout.CENTER);
+
             //Making Server Lists
             //Setting GridBagConstraints
             //Send Button
@@ -211,13 +220,17 @@ public class DihCordClientUI extends JFrame {
 
             //delimiter for choosing name set to | for now because im soo lazy
             sendButton.addActionListener((ActionEvent e) -> {
-                String[] fullTxt = sendArea.getText().split("\\|");
-                String name = fullTxt[0].trim();
-                msg = fullTxt[1].trim();
-
+                msg = sendArea.getText();
                 sendArea.setText("");
                 try {
-                    currentClient.makeMessage(name, msg);
+                    if (msg.contains("GROUP")) {
+                        String[] test = msg.split("\\|");
+                        currentClient.makeGroup("TESTGROUP", test[1].split(", "));
+                        return;
+                    }
+                    
+                    
+                    currentClient.makeMessage(sendName, msg);
                 } catch (Exception ex) {
                     Logger.getLogger(DihCordClientUI.class.getName()).log(Level.SEVERE, null, ex);
                 }
@@ -257,7 +270,6 @@ public class DihCordClientUI extends JFrame {
                         }
                         //adds a new JButton with the coressponding members (ignoring the user themselves)
                         newNames[0] = currentClient.getMemberList();
-                        System.out.println(newNames[0].toString());
                         for (String i : (ArrayList<String>) newNames[0]) { //check for new names added to add to
                             if (!names[0].contains(i) && !i.equals(currentClient.getUsername())) { //names list and add a button for it
                                 names[0].add(i);
@@ -266,17 +278,22 @@ public class DihCordClientUI extends JFrame {
                                 btn.setPreferredSize(new Dimension(200, 50));
                                 btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
 
+                                btn.addActionListener((ActionEvent e) -> {
+                                    statusLabel.setText(currentClient.serverName + "   •   " + btn.getText());
+                                    sendName = btn.getText();
+                                });
+
                                 messageList.add(btn);
                                 messagesScrollPane.revalidate();
-                                messagesScrollPane.repaint(); //keep this cuz ill use it later to display all the members !
+                                messagesScrollPane.repaint();
                             }
                         }
-                        for (String i : (ArrayList<String>) names[0]){ //check for removed names
+                        for (String i : (ArrayList<String>) names[0]) { //check for removed names
                             if (!newNames[0].contains(i) && !i.equals(currentClient.getUsername())) {
                                 System.out.println("Removing Username: " + i);
                                 names[0].remove(i);
                                 //Use a consumer to iterate over array list with .forEach and delete buttons that leave.
-                                Arrays.asList(messageList.getComponents()).forEach((button)->{
+                                Arrays.asList(messageList.getComponents()).forEach((button) -> {
                                     if (((JButton) button).getText().equals(i)) {
                                         messageList.remove(button);
                                     }
@@ -382,6 +399,8 @@ public class DihCordClientUI extends JFrame {
                         //setting current client to the one on the button
                         public void setCurrentClient() {
                             currentClient = current;
+                            statusLabel.setText(currentClient.serverName);
+                            sendName = null;
                             //resets member list
                             JPanel contentPanel = (JPanel) messagesScrollPane.getViewport().getView();
                             for (Component comp : contentPanel.getComponents()) {
@@ -399,6 +418,10 @@ public class DihCordClientUI extends JFrame {
 
                                     btn.setPreferredSize(new Dimension(200, 50));
                                     btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
+                                    btn.addActionListener((ActionEvent e) -> {
+                                        statusLabel.setText(currentClient.serverName + "   •   " + btn.getText());
+                                        sendName = btn.getText();
+                                    });
 
                                     messageList.add(btn);
                                     messagesScrollPane.revalidate();
@@ -485,19 +508,24 @@ public class DihCordClientUI extends JFrame {
                     while (true) {
                         if (currentClient == null) {
                             try {
-                                Thread.sleep(1000);
+                                Thread.sleep(100);
                             } catch (InterruptedException ex) {
                                 Logger.getLogger(DihCordClientUI.class.getName()).log(Level.SEVERE, null, ex);
                             }
                             continue;
                         }
+                        //get messages and names
                         ArrayList<String> messages = currentClient.getMessages()[1];
                         ArrayList<String> names = currentClient.getMessages()[0];
 
                         String messagesStr = "<html>";
-                        for (int i = 0; i < messages.size(); i++) {
-                            String safeMessage = messages.get(i).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-                            messagesStr += names.get(i) + ": " + safeMessage + "<br>";
+                        for (int i = 0; i < messages.size(); i++) { //display message of specific username
+                            //if (names.get(i).equals(sendName)) {
+                                String safeMessage = messages.get(i).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+                                messagesStr += names.get(i) + ": " + safeMessage + "<br>";
+
+                               
+                            //}
                         }
                         msgLabel.setText(messagesStr + "</html>");
 

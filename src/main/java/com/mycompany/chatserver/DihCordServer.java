@@ -20,6 +20,9 @@ import java.util.logging.Logger;
 
 public class DihCordServer {
 
+    String SERVER_NAME = "Test";
+    String SERVER_VERSION = "1.0";
+
     private ServerSocket ss;
     //private ArrayList<Socket> socketList;
 
@@ -36,10 +39,15 @@ public class DihCordServer {
         //member list with index to return to thing + one to return only new members
         ArrayList<String> names = new ArrayList<>();
 
+        //group stuff
+        HashMap<String, String[]> groupIDMembersMap = new HashMap<>();
+
+        int groupID[] = {0};
         //Thread system, 1 thread per socket
         class SocketListener extends Thread {
+
             private static ArrayList<SocketListener> instances = new ArrayList<>();
-            
+
             public ArrayList<String> newNames = new ArrayList<>();
             private Socket i;
 
@@ -135,6 +143,31 @@ public class DihCordServer {
                                 System.out.println("Public key sent");
                             }
 
+                        } else if (messageType == 3) { //making group
+                            String ownerName = is.readUTF();
+                            String groupName = is.readUTF();
+                            String members = is.readUTF();
+                            String membersArr[] = members.split(", ");
+
+                            for (String str : membersArr) {
+                                if (nameIPMap.containsKey(str)) {
+                                    Socket s = ipSocketMap.get(nameIPMap.get(str));
+
+                                    DataOutputStream sOut = new DataOutputStream(s.getOutputStream());
+                                    sOut.writeInt(3);
+                                    sOut.writeUTF(ownerName);
+
+                                    sOut.writeUTF(groupName);
+                                    sOut.writeUTF(members);
+                                    sOut.writeUTF(groupID[0] + "");
+
+                                    groupIDMembersMap.put(groupID[0] + "", membersArr);
+
+                                    System.out.println("SENDING GROUP TO: " + str);
+                                }
+                            }
+                            groupID[0]++;
+
                         }
                         Thread.sleep(100);
                     }
@@ -150,9 +183,9 @@ public class DihCordServer {
                     nameIPMap.remove(socketName);
                     ipNameMap.remove(socketIP);
                     names.remove(socketName);
-                    
-                    instances.forEach((instance)->{
-                        names.forEach((x)->{
+
+                    instances.forEach((instance) -> {
+                        names.forEach((x) -> {
                             instance.newNames.add(x);
                         });
                     });
@@ -207,6 +240,13 @@ public class DihCordServer {
                         PublicKey temp = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(key));
                         ipKeyMap.put(s.getInetAddress().getHostAddress() + ":" + s.getPort() + "", temp);
 
+                        //return server name
+                        os.writeUTF(SERVER_NAME);
+                        //write server version
+                        os.writeUTF(SERVER_VERSION);
+                        //write server image icon TODO
+                        //os.write(key);
+
                         //return member list and other stuff later
                         os.writeInt(2);
                         os.writeUTF("SERVER");
@@ -260,3 +300,17 @@ public class DihCordServer {
     }
 
 }
+
+/*
+PLAN FOR GROUP IDs:
+Client sends server a message type 3 (Init group request)
+Server stores all members in group and assigns group an ID.
+Server forwards group ID to all group members
+Make Message on client now includes group ID (who it'll send data to)
+Server confirms that when a message is sent, the sender is actually a part of the group before
+forwarding the data
+Clients would then be able to share their AES keys for messaging over the newly made group ID.
+Clients will have a custom feature, where a message type 0 (message type) has a subtype either for sharing a key, a message
+or later, an image.
+If a member leaves the group, the old key will be discarded and a new one will be shared.
+ */

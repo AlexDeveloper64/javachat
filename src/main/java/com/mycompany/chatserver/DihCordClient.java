@@ -3,6 +3,13 @@ package com.mycompany.chatserver;
 //remember to add a timeout for public key in case user doesnt exist
 //remember to add way to choose user but thats in the ui class i think
 
+//message types:
+//0: regular text message (single person)
+//1: public key reuqest
+//2: receiving member list
+//3: making a group
+//4: receiving an AES key for a group
+
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -20,6 +27,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.crypto.SecretKey;
 import javax.swing.JOptionPane;
 
 public class DihCordClient {
@@ -33,10 +41,17 @@ public class DihCordClient {
     private ArrayList<String> memberList = new ArrayList<>();
 
     private String username;
-
+    public String serverName, serverVersion;
+    
+    private HashMap<String, String[]> groupIDMembers = new HashMap<>();
+    private HashMap<String, String> groupIDName = new HashMap<>();
+    private HashMap<String, String> groupIDOwner = new HashMap<>();
+    private HashMap<String, SecretKey> groupIDKey = new HashMap<>();
+    private ArrayList<String> groupIDs = new ArrayList<>();
+    
     private HashMap<String, PublicKey> publicKeys = new HashMap<>(); //name and public key
 
-    private HybridEncryptionUtil heu = new HybridEncryptionUtil();
+    private EncryptionUtil heu = new EncryptionUtil();
 
     private boolean run = true; //kills the thread if false
     
@@ -73,6 +88,12 @@ public class DihCordClient {
         os.write(public_key_bytes);
 
         os.flush();
+        
+        //get data back from the server (version, name and whatever else I add before starting the listener)
+        serverName = is.readUTF(); //name
+        serverVersion = is.readUTF(); //version
+        
+        System.out.println("Server Name: " + serverName + " Version: " + serverVersion);
 
         class MessageListener extends Thread {
 
@@ -102,7 +123,7 @@ public class DihCordClient {
                                 int dataLength = is.readInt();
                                 byte[] data = new byte[dataLength];
                                 is.readFully(data);
-                                String result = heu.decrypt(keypair.getPrivate(), heu.createPackage(data));
+                                String result = heu.hybridDecrypt(keypair.getPrivate(), heu.createPackage(EncryptionUtil.Pckg.TYPE_HYBRID,data));
                                 messageNameList.add(senderName);
                                 messageDataList.add(result);
                             }
@@ -115,6 +136,20 @@ public class DihCordClient {
                                 //clear memberlist and refresh it by adding current members (handles joins and leaves)
                                 memberList.clear();
                                 memberList.addAll(Arrays.asList(results));
+                            } case 3 -> {
+                                String groupName = is.readUTF(); //group name
+                                String[] members = is.readUTF().split(", "); //group members
+                                String groupID = is.readUTF(); //group id
+                                //store all the data (self explanatory)
+                                groupIDMembers.put(groupID, members);
+                                groupIDName.put(groupID, groupName);
+                                groupIDOwner.put(groupID, senderName);
+                                groupIDs.add(groupID);
+                                
+                                System.out.println("GROUP: " + groupName);
+                                System.out.println(Arrays.toString(members));
+                                System.out.println(groupID);
+                                System.out.println("");
                             }
                             default -> {
                             }
@@ -152,6 +187,22 @@ public class DihCordClient {
         System.out.println("Public Key Fetched Succesfully");
         return publicKeys.get(name);
     }
+    
+    public void makeGroup(String groupName, String[] members) throws IOException{
+        DataOutputStream os = new DataOutputStream(s.getOutputStream());
+        
+        os.writeInt(3); //message type create group
+        os.writeUTF(username); //tell everyone the owner
+        os.writeUTF(groupName);
+        String groupMems = "";
+        for (String s : members){
+            groupMems += ", " + s;
+        }
+        groupMems += ", " + username; //so youre in the group too!
+        os.writeUTF(groupMems);
+        
+        System.out.println("Message: 3 Username: " + username + " GroupName: " + groupName + " groupMems: " + groupMems);
+    }
 
     public void makeMessage(String name, String message) throws IOException, Exception {
         if (message.equals("LEAVE")) { //kill thread for testing REMOVE LATER!
@@ -165,7 +216,7 @@ public class DihCordClient {
         messageNameList.add(username); //so that it displays when you send a messaage too, not just when you receive one
         messageDataList.add(message); //message u sent
 
-        byte[] encryptedData = heu.encrypt(requestPublicKey(name), message.getBytes(StandardCharsets.UTF_8)).pack();
+        byte[] encryptedData = heu.hybridEncrypt(requestPublicKey(name), message.getBytes(StandardCharsets.UTF_8)).pack();
 
         os.writeInt(0); //type 0 for message
         os.writeUTF(name);
