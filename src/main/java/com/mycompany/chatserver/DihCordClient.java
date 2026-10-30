@@ -9,7 +9,8 @@ package com.mycompany.chatserver;
 //2: receiving member list
 //3: making a group
 //4: receiving an AES key for a group
-
+//SO FAR: client signs fanout, group making and message. server doesnt write yet.
+import com.mycompany.chatserver.EncryptionUtil.Pckg;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -27,7 +28,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 import javax.swing.JOptionPane;
 
 public class DihCordClient {
@@ -42,19 +46,20 @@ public class DihCordClient {
 
     private String username;
     public String serverName, serverVersion;
-    
+
     private HashMap<String, String[]> groupIDMembers = new HashMap<>();
     private HashMap<String, String> groupIDName = new HashMap<>();
     private HashMap<String, String> groupIDOwner = new HashMap<>();
     private HashMap<String, SecretKey> groupIDKey = new HashMap<>();
+
     private ArrayList<String> groupIDs = new ArrayList<>();
-    
+
     private HashMap<String, PublicKey> publicKeys = new HashMap<>(); //name and public key
 
     private EncryptionUtil heu = new EncryptionUtil();
 
     private boolean run = true; //kills the thread if false
-    
+
     public DihCordClient(int port, String name) throws IOException, InterruptedException, NoSuchAlgorithmException, Exception {
         //make 3072 bit RSA key pair for stuff (cuz apparently that gives 128 bits of security which matches the 256 bit
         //AES moree.
@@ -88,11 +93,11 @@ public class DihCordClient {
         os.write(public_key_bytes);
 
         os.flush();
-        
+
         //get data back from the server (version, name and whatever else I add before starting the listener)
         serverName = is.readUTF(); //name
         serverVersion = is.readUTF(); //version
-        
+
         System.out.println("Server Name: " + serverName + " Version: " + serverVersion);
 
         class MessageListener extends Thread {
@@ -111,7 +116,7 @@ public class DihCordClient {
                         System.out.println("Message Type: " + messageType + " Sender Name: " + senderName);
                         //1 = public key received, 0 = message received, 2 = member list received
                         switch (messageType) {
-                            case 1 -> {
+                            case 1 -> { //from server so no sign
                                 //public key recieved.
                                 int keyLength = is.readInt();
                                 byte[] keyBytes = new byte[keyLength];
@@ -119,15 +124,37 @@ public class DihCordClient {
                                 PublicKey key = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(keyBytes));
                                 publicKeys.put(senderName, key);
                             }
-                            case 0 -> {
+                            case 0 -> { //add sign
                                 int dataLength = is.readInt();
-                                byte[] data = new byte[dataLength];
+                                byte[] data = new byte[dataLength]; //encyrpted data to compare sign
                                 is.readFully(data);
-                                String result = heu.hybridDecrypt(keypair.getPrivate(), heu.createPackage(EncryptionUtil.Pckg.TYPE_HYBRID,data));
-                                messageNameList.add(senderName);
-                                messageDataList.add(result);
+
+                                int hashL = is.readInt();
+                                byte[] signedHash = new byte[hashL];
+                                is.readFully(signedHash);
+                                //confirm signature and do other stuff so the requestPublicKey doesnt block the listener, but the message still isnt added if its inauthentic
+                                new Thread() {
+                                    @Override
+                                    public void run() {
+                                        try {
+                                            boolean auth = heu.checkSignedHash(requestPublicKey(senderName), data, signedHash);
+                                            System.out.println("MESSAGE SIGNATURE MATCHES?: " + auth);
+
+                                            if (!auth) {
+                                                return;
+                                            }
+
+                                            String result = new String(heu.hybridDecrypt(keypair.getPrivate(), heu.createPackage(EncryptionUtil.Pckg.TYPE_HYBRID, data)), StandardCharsets.UTF_8);
+                                            messageNameList.add(senderName);
+                                            messageDataList.add(result);
+                                        } catch (Exception ex) {
+                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                        }
+                                    }
+                                }.start();
+
                             }
-                            case 2 -> {
+                            case 2 -> { //from server so no sign
                                 int dataLength = is.readInt();
                                 byte[] data = new byte[dataLength];
                                 is.readFully(data);
@@ -136,32 +163,113 @@ public class DihCordClient {
                                 //clear memberlist and refresh it by adding current members (handles joins and leaves)
                                 memberList.clear();
                                 memberList.addAll(Arrays.asList(results));
-                            } case 3 -> {
+                            }
+                            case 3 -> { //ad sign
+
                                 String groupName = is.readUTF(); //group name
-                                String[] members = is.readUTF().split(", "); //group members
+                                String membersStr = is.readUTF();
+                                String[] members = membersStr.split(", "); //group members
                                 String groupID = is.readUTF(); //group id
-                                //store all the data (self explanatory)
-                                groupIDMembers.put(groupID, members);
-                                groupIDName.put(groupID, groupName);
-                                groupIDOwner.put(groupID, senderName);
-                                groupIDs.add(groupID);
-                                
-                                System.out.println("GROUP: " + groupName);
-                                System.out.println(Arrays.toString(members));
-                                System.out.println(groupID);
-                                System.out.println("");
+
+                                int hashL = is.readInt();
+                                byte[] signedHash = new byte[hashL];
+                                is.readFully(signedHash);
+
+                                //sign checking thtread
+                                new Thread() {
+                                    @Override
+                                    public void run() {
+                                        try {
+                                            System.out.println("Checking Key for: " + senderName);
+                                            if (!heu.checkSignedHash(requestPublicKey(senderName), membersStr.getBytes(StandardCharsets.UTF_8), signedHash)) {
+                                                System.out.println("SIGN MISMATCH");
+                                                return;
+                                            }
+                                            System.out.println("Auth passed");
+
+                                            //store all the data (self explanatory)
+                                            groupIDMembers.put(groupID, members);
+                                            groupIDName.put(groupID, groupName);
+                                            groupIDOwner.put(groupID, senderName);
+                                            groupIDs.add(groupID);
+
+                                            System.out.println("GROUP: " + groupName);
+                                            System.out.println("OWNER: " + senderName + " SELF: " + username + " is owner?: " + senderName.equals(username));
+                                            System.out.println(Arrays.toString(members));
+                                            System.out.println(groupID);
+                                            System.out.println("");
+
+                                            if (senderName.equals(username)) { //im the owner ill fan out keys
+                                                System.out.println(username + " is fanning out keys.");
+                                                new Thread() { //fan out in new thread to avoid holding up listening thread when requesting keys.
+                                                    @Override
+                                                    public void run() {
+                                                        try {
+                                                            fanOutGroupKey(groupID, members, heu.createAESKey());
+                                                        } catch (NoSuchAlgorithmException ex) {
+                                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                                        } catch (InterruptedException ex) {
+                                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                                        } catch (Exception ex) {
+                                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                                        }
+                                                    }
+                                                }.start();
+                                            }
+                                        } catch (IOException | InterruptedException ex) {
+                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                        }
+                                    }
+
+                                }.start();
+
+                            }
+                            case 4 -> { //ADD SIGN NB
+                                String groupID = is.readUTF();
+
+                                int keyLength = is.readInt();
+                                byte[] encryptedKey = new byte[keyLength];
+                                is.readFully(encryptedKey);
+
+                                int hashL = is.readInt();
+                                byte[] signedHash = new byte[hashL];
+                                is.readFully(signedHash);
+
+                                new Thread() {
+                                    @Override
+                                    public void run() {
+                                        try {
+                                            System.out.println("Checking Key for: " + senderName);
+                                            if (!heu.checkSignedHash(requestPublicKey(senderName), encryptedKey, signedHash)) {
+                                                System.out.println("SIGN MISMATCH");
+                                                return;
+                                            }
+                                            System.out.println("Auth passed");
+
+                                            byte[] keyBytes = heu.hybridDecrypt(keypair.getPrivate(), heu.createPackage(Pckg.TYPE_HYBRID, encryptedKey));
+                                            SecretKey key = new SecretKeySpec(keyBytes, "AES"); //get key
+
+                                            groupIDKey.put(groupID, key);
+                                            System.out.println(username + " RECEIVED KEY FROM: " + senderName + " FOR ID: " + groupID + ": " + groupIDKey);
+                                        } catch (Exception ex) {
+                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                        }
+                                    }
+                                }.start();
                             }
                             default -> {
                             }
                         }
 
-                    } catch (IOException | InterruptedException | NoSuchAlgorithmException | InvalidKeySpecException ex) {
+                    } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException ex) {
                         Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
                     } catch (Exception ex) {
                         Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
                     }
                 }
+                System.out.println("client " + username + " ended");
             }
+
         }
         new MessageListener().start();//start listener thread
     }
@@ -187,21 +295,54 @@ public class DihCordClient {
         System.out.println("Public Key Fetched Succesfully");
         return publicKeys.get(name);
     }
-    
-    public void makeGroup(String groupName, String[] members) throws IOException{
+
+    public void makeGroup(String groupName, String[] members) throws IOException {
         DataOutputStream os = new DataOutputStream(s.getOutputStream());
-        
+
         os.writeInt(3); //message type create group
         os.writeUTF(username); //tell everyone the owner
         os.writeUTF(groupName);
         String groupMems = "";
-        for (String s : members){
-            groupMems += ", " + s;
+        for (String s : members) {
+            groupMems += s + ", ";
         }
-        groupMems += ", " + username; //so youre in the group too!
+        groupMems += username; //so youre in the group too!
         os.writeUTF(groupMems);
-        
+        //signing part
+        byte[] sign = heu.sign(keypair.getPrivate(), groupMems.getBytes(StandardCharsets.UTF_8));
+        os.writeInt(sign.length);
+        os.write(sign);
+
         System.out.println("Message: 3 Username: " + username + " GroupName: " + groupName + " groupMems: " + groupMems);
+    }
+
+    public void fanOutGroupKey(String groupID, String[] members, SecretKey key) throws IOException, InterruptedException, Exception {
+        System.out.println("Fan out method");
+
+        DataOutputStream os = new DataOutputStream(s.getOutputStream());
+        for (String mem : members) {
+            if (mem.equals(username)) {
+                continue;
+            }
+            System.out.println("REQUESTING PUBLIC KEY FOR FANOUT");
+            PublicKey pub = requestPublicKey(mem);
+            os.writeInt(4); //for fanning out key
+            System.out.println("FANNING TO: " + mem);
+            os.writeUTF(mem); //target for fanning
+            os.writeUTF(groupID); //so recipient knows who the key is for
+
+            Pckg encryptedKey = heu.hybridEncrypt(pub, key.getEncoded()); //encode the key to bytes and encrypt on public key of member
+            System.out.println(Arrays.toString(encryptedKey.iv));
+            byte[] data = encryptedKey.pack();
+
+            os.writeInt(data.length); //to know how long the key is to like not miss data etc
+            os.write(data);
+
+            //signing part
+            byte[] sign = heu.sign(keypair.getPrivate(), data); //in this case, the sign is on the encrypted key.
+            os.writeInt(sign.length);
+            os.write(sign);
+        }
     }
 
     public void makeMessage(String name, String message) throws IOException, Exception {
@@ -210,7 +351,7 @@ public class DihCordClient {
             s.close();
             return;
         }
-        
+
         DataOutputStream os = new DataOutputStream(s.getOutputStream());
         System.out.println("Message Created!");
         messageNameList.add(username); //so that it displays when you send a messaage too, not just when you receive one
@@ -222,6 +363,10 @@ public class DihCordClient {
         os.writeUTF(name);
         os.writeInt(encryptedData.length);
         os.write(encryptedData);
+        //signing part
+        byte[] sign = heu.sign(keypair.getPrivate(), encryptedData); //sign encrypted data. server and receiver will check
+        os.writeInt(sign.length);
+        os.write(sign);
     }
 
     public ArrayList[] getMessages() {
@@ -242,7 +387,8 @@ public class DihCordClient {
     }
 
     public static void main(String[] args) throws Exception {
-        DihCordClient c = new DihCordClient(5000, "127.0.0.1");
+        //DihCordClient c = new DihCordClient(5000, "127.0.0.1");
+        EncryptionUtil ee = new EncryptionUtil();
     }
 
 }

@@ -3,12 +3,19 @@ package com.mycompany.chatserver;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
+import java.security.Signature;
+import java.security.SignatureException;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
 import javax.crypto.IllegalBlockSizeException;
@@ -162,10 +169,37 @@ public class EncryptionUtil {
         KeyGenerator aesKeyGen = KeyGenerator.getInstance("AES");
         aesKeyGen.init(256);
         SecretKey key = aesKeyGen.generateKey();
-        
+
         return key;
     }
 
+    public byte[] sign(PrivateKey key, byte[] data) {
+        try {
+            Signature sig = Signature.getInstance("SHA256withRSA");
+            sig.initSign(key);
+            sig.update(data);
+            return sig.sign();
+
+        } catch (NoSuchAlgorithmException | InvalidKeyException | SignatureException ex) {
+            Logger.getLogger(EncryptionUtil.class.getName()).log(Level.SEVERE, null, ex);
+        }
+        return null;
+    }
+    
+    //using sha256 and signature class
+    public boolean checkSignedHash(PublicKey pubKey, byte[] data, byte[] signedHash){
+        try {
+           Signature sig = Signature.getInstance("SHA256withRSA");
+           sig.initVerify(pubKey);
+           sig.update(data);
+           return sig.verify(signedHash);
+            
+        } catch (NoSuchAlgorithmException | InvalidKeyException | SignatureException  ex) {
+            Logger.getLogger(EncryptionUtil.class.getName()).log(Level.SEVERE, null, ex);
+        }
+        return false;
+    }
+    
     public Pckg aesEncrypt(SecretKey aesKey, byte[] data) throws Exception {
         byte[] iv = new byte[12];
         SecureRandom.getInstanceStrong().nextBytes(iv);
@@ -180,15 +214,15 @@ public class EncryptionUtil {
 
         return createPackage(iv64, encrypted64);
     }
-    
-    public String aesDecrypt(SecretKey aesKey, Pckg pckg) throws NoSuchAlgorithmException, NoSuchPaddingException, InvalidKeyException, InvalidAlgorithmParameterException, IllegalBlockSizeException, BadPaddingException{
-        GCMParameterSpec spec = new GCMParameterSpec(128,pckg.decIV());
-            
+
+    public byte[] aesDecrypt(SecretKey aesKey, Pckg pckg) throws NoSuchAlgorithmException, NoSuchPaddingException, InvalidKeyException, InvalidAlgorithmParameterException, IllegalBlockSizeException, BadPaddingException {
+        GCMParameterSpec spec = new GCMParameterSpec(128, pckg.decIV());
+
         Cipher cipher = Cipher.getInstance(aesTransform);
         cipher.init(Cipher.DECRYPT_MODE, aesKey, spec);
         byte[] dataBytes = cipher.doFinal(pckg.decData());
-        
-        return new String(dataBytes, StandardCharsets.UTF_8);
+
+        return dataBytes;
     }
 
     //Make AES Key and encrypt it with RSA
@@ -228,7 +262,7 @@ public class EncryptionUtil {
     }
 
     //do the opposite of what i just said the other thing did
-    public String hybridDecrypt(PrivateKey rsaKey, Pckg securePackage) throws Exception {
+    public byte[] hybridDecrypt(PrivateKey rsaKey, Pckg securePackage) throws Exception {
         byte[] encryptedAesKey = securePackage.decKey();
         byte[] iv = securePackage.decIV();
         byte[] encryptedData = securePackage.decData();
@@ -245,10 +279,24 @@ public class EncryptionUtil {
         aesCipher.init(Cipher.DECRYPT_MODE, aesKey, gcm);
         byte[] dataBytes = aesCipher.doFinal(encryptedData);
 
-        return new String(dataBytes, StandardCharsets.UTF_8);
+        return dataBytes;
     }
 
     public static void main(String[] args) throws Exception {
+        KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
+        keyGen.initialize(3072);
+        KeyPair kp1 = keyGen.genKeyPair();
+        
+        String data = "Hi guys!";
+        String data2 = "HI guys!";
+        
+        EncryptionUtil eu = new EncryptionUtil();
+
+        byte[] signedHash = eu.sign(kp1.getPrivate(), data.getBytes(StandardCharsets.UTF_8));
+        
+        
+        System.out.println(eu.checkSignedHash(kp1.getPublic(), data2.getBytes(StandardCharsets.UTF_8), signedHash));
+        
     }
 
 }
