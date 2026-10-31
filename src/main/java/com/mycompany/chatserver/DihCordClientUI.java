@@ -3,6 +3,7 @@ package com.mycompany.chatserver;
 import com.formdev.flatlaf.FlatDarkLaf;
 import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
+import com.mycompany.chatserver.DihCordClient.MessageGroup;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -13,16 +14,18 @@ import java.awt.GridBagLayout;
 import java.awt.Image;
 import java.awt.Insets;
 import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.ImageIcon;
@@ -81,6 +84,7 @@ public class DihCordClientUI extends JFrame {
             messagesScrollPane.setPreferredSize(new Dimension(200, 400));
             messagesScrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
             messagesScrollPane.getVerticalScrollBar().setUnitIncrement(16);
+            messagesScrollPane.setAlignmentX(LEFT_ALIGNMENT);
             //Panel with page contents
             JPanel contentPanel = new JPanel(new GridBagLayout());
 
@@ -228,8 +232,7 @@ public class DihCordClientUI extends JFrame {
                         currentClient.makeGroup("TESTGROUP", test[1].split(", "));
                         return;
                     }
-                    
-                    
+
                     currentClient.makeMessage(sendName, msg);
                 } catch (Exception ex) {
                     Logger.getLogger(DihCordClientUI.class.getName()).log(Level.SEVERE, null, ex);
@@ -240,22 +243,35 @@ public class DihCordClientUI extends JFrame {
             JPanel messageList = new JPanel();
             messageList.setLayout(new BoxLayout(messageList, BoxLayout.Y_AXIS));
 
-            JTextField searchMembers = new JTextField("(+)");
-
+            JTextField searchMembers = new JTextField("Search Members");
             searchMembers.setPreferredSize(new Dimension(200, 50));
             searchMembers.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
+            searchMembers.setAlignmentX(LEFT_ALIGNMENT);
+
+            JButton addMessage = new JButton("Create DM");
+            addMessage.setPreferredSize(new Dimension(200, 50));
+            addMessage.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
+            addMessage.setAlignmentX(LEFT_ALIGNMENT);
+
+            addMessage.addActionListener((ActionEvent e) -> {
+                AddChatPopup add = new AddChatPopup(this, true, currentClient, globalFontColour, currentClient.getDMMessages(), currentClient.getGroupMessages());
+                add.setVisible(true);
+            });
 
             JPanel messageListWrapper = new JPanel();
             messageListWrapper.setLayout(new BoxLayout(messageListWrapper, BoxLayout.Y_AXIS));
             messageListWrapper.add(searchMembers);
+            messageListWrapper.add(addMessage);
             messageListWrapper.add(messagesScrollPane);
             messagesScrollPane.setViewportView(messageList);
 
             serverPanel.add(messageListWrapper, BorderLayout.EAST);
 
+            //adding new member button
             //for showing a new member 
             ArrayList[] names = {new ArrayList<String>()};
             ArrayList[] newNames = {new ArrayList<String>()};
+
             new Thread() {
                 @Override
                 public void run() {
@@ -269,7 +285,18 @@ public class DihCordClientUI extends JFrame {
                             continue;
                         }
                         //adds a new JButton with the coressponding members (ignoring the user themselves)
-                        newNames[0] = currentClient.getMemberList();
+
+                        //collects all dm names
+                        Stream dmNameStream = currentClient.getDMMessages().stream().map((x) -> {
+                            return x.name;
+                        });
+
+                        Stream groupNameStream = currentClient.getGroupMessages().stream().map((x) -> {
+                            return x.messageNameList.get(0);
+                        });
+
+                        newNames[0] = new ArrayList(Stream.concat(dmNameStream, groupNameStream).toList());
+
                         for (String i : (ArrayList<String>) newNames[0]) { //check for new names added to add to
                             if (!names[0].contains(i) && !i.equals(currentClient.getUsername())) { //names list and add a button for it
                                 names[0].add(i);
@@ -408,9 +435,19 @@ public class DihCordClientUI extends JFrame {
                                     contentPanel.remove(button);
                                 }
                             }
+                            //TODO add new logic
                             names[0].clear();
                             //load new member list when client switches
-                            newNames[0] = currentClient.getMemberList();
+                            //collects all dm names
+                            Stream dmNameStream = currentClient.getDMMessages().stream().map((x) -> {
+                                return x.name;
+                            });
+
+                            Stream groupNameStream = currentClient.getGroupMessages().stream().map((x) -> {
+                                return x.messageNameList.get(0);
+                            });
+
+                            newNames[0] = new ArrayList(Stream.concat(dmNameStream, groupNameStream).toList());
                             for (String i : (ArrayList<String>) newNames[0]) { //check for new names added to add to
                                 if (!names[0].contains(i) && !i.equals(currentClient.getUsername())) { //names list and add a button for it
                                     names[0].add(i);
@@ -515,17 +552,16 @@ public class DihCordClientUI extends JFrame {
                             continue;
                         }
                         //get messages and names
-                        ArrayList<String> messages = currentClient.getMessages()[1];
-                        ArrayList<String> names = currentClient.getMessages()[0];
+                        ArrayList<MessageGroup> dmList = currentClient.getDMMessages();
 
                         String messagesStr = "<html>";
-                        for (int i = 0; i < messages.size(); i++) { //display message of specific username
-                            //if (names.get(i).equals(sendName)) {
-                                String safeMessage = messages.get(i).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-                                messagesStr += names.get(i) + ": " + safeMessage + "<br>";
-
-                               
-                            //}
+                        for (int i = 0; i < dmList.size(); i++) { //display message of specific username
+                            if (dmList.get(i).name.equals(sendName)) { //if messagegroup name is current selected person
+                                for (int j = 0; j < dmList.get(i).messageNameList.size(); j++) { //loop through all dms in list
+                                    String safeMsg = dmList.get(i).messageDataList.get(j).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+                                    messagesStr += dmList.get(i).messageNameList.get(j) + ": " + safeMsg + "<br>";
+                                }
+                            }
                         }
                         msgLabel.setText(messagesStr + "</html>");
 

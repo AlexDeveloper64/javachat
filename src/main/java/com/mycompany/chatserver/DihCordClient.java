@@ -3,6 +3,9 @@ package com.mycompany.chatserver;
 //remember to add a timeout for public key in case user doesnt exist
 //remember to add way to choose user but thats in the ui class i think
 
+//for groups the first message is always the group Name and Owner Name
+//for DMs the first message is just to initialize it so skip past it
+
 //message types:
 //0: regular text message (single person)
 //1: public key reuqest
@@ -28,20 +31,35 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Stream;
 import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import javax.swing.JOptionPane;
 
 public class DihCordClient {
 
+    final public static int DM = 0;
+    final public static int GROUP = 1;
+
+    //grouping messages by dm/group (name will either be recipient chat or group ID)
+    public class MessageGroup {
+
+        String name;
+        public ArrayList<String> messageDataList = new ArrayList<>();
+        public ArrayList<String> messageNameList = new ArrayList<>();
+
+        public MessageGroup(String name) {
+            this.name = name;
+        }
+    }
+
     private KeyPair keypair;
     private Socket s;
     //private HashMap<String, String> messageList = new HashMap<>(); //name and message
-    private ArrayList<String> messageDataList = new ArrayList<>();
-    private ArrayList<String> messageNameList = new ArrayList<>();
-    //usernames
+    //message groups to store dms and groups
+    public ArrayList<MessageGroup> dmList = new ArrayList<>();
+    public ArrayList<MessageGroup> groupList = new ArrayList<>();
+
+    //usernamess
     private ArrayList<String> memberList = new ArrayList<>();
 
     private String username;
@@ -145,8 +163,9 @@ public class DihCordClient {
                                             }
 
                                             String result = new String(heu.hybridDecrypt(keypair.getPrivate(), heu.createPackage(EncryptionUtil.Pckg.TYPE_HYBRID, data)), StandardCharsets.UTF_8);
-                                            messageNameList.add(senderName);
-                                            messageDataList.add(result);
+                                            addMessageEntry(DM, senderName, senderName, result);
+                                            //messageNameList.add(senderName);
+                                            //messageDataList.add(result); to delete if new system works
                                         } catch (Exception ex) {
                                             Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
                                         }
@@ -198,6 +217,8 @@ public class DihCordClient {
                                             System.out.println(Arrays.toString(members));
                                             System.out.println(groupID);
                                             System.out.println("");
+
+                                            addMessageEntry(GROUP, groupID, groupName, senderName);
 
                                             if (senderName.equals(username)) { //im the owner ill fan out keys
                                                 System.out.println(username + " is fanning out keys.");
@@ -279,7 +300,6 @@ public class DihCordClient {
         if (publicKeys.containsKey(name)) { //check if public key is saved first
             return publicKeys.get(name);
         }
-
         DataOutputStream os = new DataOutputStream(s.getOutputStream());
 
         os.writeInt(1); //type 1 for public key request
@@ -345,6 +365,46 @@ public class DihCordClient {
         }
     }
 
+    public void addMessageEntry(int type, String groupName, String messageName, String messageData) {
+        if (type == GROUP) {
+            //for groups the first message is always the group Name and Owner Name
+            if (!groupList.stream().anyMatch((x) -> { //make new group if none exist
+                return x.name.equals(groupName);
+            })) {
+                MessageGroup group = new MessageGroup(groupName);
+                group.messageNameList.add(messageName);
+                group.messageDataList.add(messageData);
+
+                groupList.add(group);
+            } else {
+                groupList.forEach((x) -> { //add data to already existing group
+                    if (x.name.equals(groupName)) { //if the groupName provided matches the group name inside
+                        x.messageNameList.add(messageName);
+                        x.messageDataList.add(messageData);
+                    }
+                });
+            }
+            return;
+        }
+
+        if (!dmList.stream().anyMatch((x) -> { //make new group if none exist
+            return x.name.equals(groupName);
+        })) {
+            MessageGroup group = new MessageGroup(groupName);
+            group.messageNameList.add(messageName);
+            group.messageDataList.add(messageData);
+
+            dmList.add(group);
+        } else {
+            dmList.forEach((x) -> { //add data to already existing group
+                if (x.name.equals(groupName)) { //if the groupName provided matches the group name inside
+                    x.messageNameList.add(messageName);
+                    x.messageDataList.add(messageData);
+                }
+            });
+        }
+    }
+
     public void makeMessage(String name, String message) throws IOException, Exception {
         if (message.equals("LEAVE")) { //kill thread for testing REMOVE LATER!
             run = false;
@@ -354,9 +414,11 @@ public class DihCordClient {
 
         DataOutputStream os = new DataOutputStream(s.getOutputStream());
         System.out.println("Message Created!");
-        messageNameList.add(username); //so that it displays when you send a messaage too, not just when you receive one
-        messageDataList.add(message); //message u sent
 
+        addMessageEntry(DM, name, username, message); //store your own message in the entry under the target's name.
+
+        //messageNameList.add(username); //so that it displays when you send a messaage too, not just when you receive one
+        //messageDataList.add(message); //message u sent || to delete
         byte[] encryptedData = heu.hybridEncrypt(requestPublicKey(name), message.getBytes(StandardCharsets.UTF_8)).pack();
 
         os.writeInt(0); //type 0 for message
@@ -369,9 +431,12 @@ public class DihCordClient {
         os.write(sign);
     }
 
-    public ArrayList[] getMessages() {
-        ArrayList[] messageList = {messageNameList, messageDataList};
-        return messageList;
+    public ArrayList<MessageGroup> getDMMessages() {
+        return dmList;
+    }
+
+    public ArrayList<MessageGroup> getGroupMessages() {
+        return groupList;
     }
 
     public Socket getSocket() {
