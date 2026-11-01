@@ -5,14 +5,14 @@ package com.mycompany.chatserver;
 
 //for groups the first message is always the group Name and Owner Name
 //for DMs the first message is just to initialize it so skip past it
-
 //message types:
 //0: regular text message (single person)
 //1: public key reuqest
 //2: receiving member list
 //3: making a group
 //4: receiving an AES key for a group
-//SO FAR: client signs fanout, group making and message. server doesnt write yet.
+//5: sending and receivng group messages
+//SO FAR: client signs fanout, group making and message, server doesnt write yet.
 import com.mycompany.chatserver.EncryptionUtil.Pckg;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -226,7 +226,9 @@ public class DihCordClient {
                                                     @Override
                                                     public void run() {
                                                         try {
-                                                            fanOutGroupKey(groupID, members, heu.createAESKey());
+                                                            SecretKey key = heu.createAESKey();
+                                                            groupIDKey.put(groupID, key);
+                                                            fanOutGroupKey(groupID, members, key);
                                                         } catch (NoSuchAlgorithmException ex) {
                                                             Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
                                                         } catch (InterruptedException ex) {
@@ -277,6 +279,40 @@ public class DihCordClient {
                                         }
                                     }
                                 }.start();
+                            }
+                            case 5 -> {
+                                String groupID = is.readUTF();
+
+                                int dataLength = is.readInt();
+                                byte[] encryptedData = new byte[dataLength];
+                                is.readFully(encryptedData);
+                                
+                                byte[] dataBytes = heu.aesDecrypt(groupIDKey.get(groupID), heu.createPackage(Pckg.TYPE_AES, encryptedData));
+                                String data = new String(dataBytes,StandardCharsets.UTF_8);
+
+                                int sigLength = is.readInt();
+                                byte[] signature = new byte[sigLength];
+                                is.readFully(signature);
+
+                                new Thread() {
+                                    @Override
+                                    public void run() {
+                                        try {
+                                            if (!heu.checkSignedHash(requestPublicKey(senderName), encryptedData, signature)) {
+                                                System.out.println("Auth failed for message type 5");
+                                                return;
+                                            }
+                                            
+                                            addMessageEntry(GROUP, groupID, senderName, data);
+                                            System.out.println("MESSAGE RECEIVED FOR: " + groupID + " FROM: " + senderName + ": " + data);
+                                            
+                                            
+                                        } catch (IOException | InterruptedException ex) {
+                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                        }
+                                    }
+                                }.start();
+
                             }
                             default -> {
                             }
@@ -405,6 +441,25 @@ public class DihCordClient {
         }
     }
 
+    public void makeGroupMessage(String groupID, String message) throws IOException, Exception {
+        DataOutputStream os = new DataOutputStream(s.getOutputStream());
+
+        //addMessageEntry(GROUP, groupID, username, message);
+
+        byte[] messageBytes = message.getBytes(StandardCharsets.UTF_8);
+        System.out.println("KEY: " + groupIDKey.get(groupID));
+        byte[] encryptedData = heu.aesEncrypt(groupIDKey.get(groupID), messageBytes).pack();
+
+        byte[] signature = heu.sign(keypair.getPrivate(), encryptedData); //make sig from encrypted data
+
+        os.writeInt(5); //type
+        os.writeUTF(groupID); //id to send to
+        os.writeInt(encryptedData.length); //message length
+        os.write(encryptedData); //data
+        os.writeInt(signature.length); //sig length
+        os.write(signature); //sig
+    }
+
     public void makeMessage(String name, String message) throws IOException, Exception {
         if (message.equals("LEAVE")) { //kill thread for testing REMOVE LATER!
             run = false;
@@ -414,8 +469,6 @@ public class DihCordClient {
 
         DataOutputStream os = new DataOutputStream(s.getOutputStream());
         System.out.println("Message Created!");
-
-        addMessageEntry(DM, name, username, message); //store your own message in the entry under the target's name.
 
         //messageNameList.add(username); //so that it displays when you send a messaage too, not just when you receive one
         //messageDataList.add(message); //message u sent || to delete
@@ -429,6 +482,9 @@ public class DihCordClient {
         byte[] sign = heu.sign(keypair.getPrivate(), encryptedData); //sign encrypted data. server and receiver will check
         os.writeInt(sign.length);
         os.write(sign);
+
+        addMessageEntry(DM, name, username, message); //store your own message in the entry under the target's name.
+
     }
 
     public ArrayList<MessageGroup> getDMMessages() {
@@ -453,7 +509,23 @@ public class DihCordClient {
 
     public static void main(String[] args) throws Exception {
         //DihCordClient c = new DihCordClient(5000, "127.0.0.1");
+        
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
+        kpg.initialize(3072);
+        KeyPair kp = kpg.genKeyPair();
+        
         EncryptionUtil ee = new EncryptionUtil();
+        SecretKey oKey = ee.createAESKey();
+        byte[] edata = ee.aesEncrypt(oKey, "skibidi".getBytes(StandardCharsets.UTF_8)).pack();
+        
+        byte[] oKeyBytes = oKey.getEncoded();
+        byte[] encryptedK = ee.hybridEncrypt(kp.getPublic(), oKeyBytes).pack();
+        
+        byte[] decrypedK = ee.hybridDecrypt(kp.getPrivate(), ee.createPackage(Pckg.TYPE_HYBRID, encryptedK));
+        SecretKey newKey = new SecretKeySpec(decrypedK,"AES");
+        
+        byte[] udata = ee.aesDecrypt(newKey, ee.createPackage(Pckg.TYPE_AES, edata));
+        System.out.println(new String(udata,StandardCharsets.UTF_8));
     }
 
 }

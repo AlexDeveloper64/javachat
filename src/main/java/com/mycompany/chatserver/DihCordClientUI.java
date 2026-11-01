@@ -20,11 +20,9 @@ import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -58,6 +56,8 @@ public class DihCordClientUI extends JFrame {
     public JLabel msgLabel;
     public String msg = "";
     private String sendName;
+    private MessageGroup groupMessage;
+    private boolean sendGroup;
 
     final int COLLAPSE_SPEED = 20;
     Color globalFontColour = Color.BLACK;
@@ -227,13 +227,12 @@ public class DihCordClientUI extends JFrame {
                 msg = sendArea.getText();
                 sendArea.setText("");
                 try {
-                    if (msg.contains("GROUP")) {
-                        String[] test = msg.split("\\|");
-                        currentClient.makeGroup("TESTGROUP", test[1].split(", "));
-                        return;
+                    if (sendGroup) {
+                        currentClient.makeGroupMessage(groupMessage.name, msg);
+                    } else {
+                        currentClient.makeMessage(sendName, msg);
                     }
 
-                    currentClient.makeMessage(sendName, msg);
                 } catch (Exception ex) {
                     Logger.getLogger(DihCordClientUI.class.getName()).log(Level.SEVERE, null, ex);
                 }
@@ -269,8 +268,10 @@ public class DihCordClientUI extends JFrame {
 
             //adding new member button
             //for showing a new member 
-            ArrayList[] names = {new ArrayList<String>()};
-            ArrayList[] newNames = {new ArrayList<String>()};
+            ArrayList[] namesDM = {new ArrayList<String>()};
+            ArrayList[] namesGroup = {new ArrayList<MessageGroup>()};
+            ArrayList[] newNamesDM = {new ArrayList<String>()};
+            ArrayList[] newNamesGroup = {new ArrayList<MessageGroup>()};
 
             new Thread() {
                 @Override
@@ -291,15 +292,13 @@ public class DihCordClientUI extends JFrame {
                             return x.name;
                         });
 
-                        Stream groupNameStream = currentClient.getGroupMessages().stream().map((x) -> {
-                            return x.messageNameList.get(0);
-                        });
+                        newNamesDM[0] = new ArrayList(dmNameStream.toList());
+                        newNamesGroup[0] = currentClient.getGroupMessages();
 
-                        newNames[0] = new ArrayList(Stream.concat(dmNameStream, groupNameStream).toList());
-
-                        for (String i : (ArrayList<String>) newNames[0]) { //check for new names added to add to
-                            if (!names[0].contains(i) && !i.equals(currentClient.getUsername())) { //names list and add a button for it
-                                names[0].add(i);
+                        //checking names for dms
+                        for (String i : (ArrayList<String>) newNamesDM[0]) { //check for new names added to add to
+                            if (!namesDM[0].contains(i) && !i.equals(currentClient.getUsername())) { //names list and add a button for it
+                                namesDM[0].add(i);
                                 JButton btn = new JButton(i);
 
                                 btn.setPreferredSize(new Dimension(200, 50));
@@ -308,6 +307,8 @@ public class DihCordClientUI extends JFrame {
                                 btn.addActionListener((ActionEvent e) -> {
                                     statusLabel.setText(currentClient.serverName + "   •   " + btn.getText());
                                     sendName = btn.getText();
+                                    sendGroup = false;
+                                    groupMessage = null;
                                 });
 
                                 messageList.add(btn);
@@ -315,13 +316,47 @@ public class DihCordClientUI extends JFrame {
                                 messagesScrollPane.repaint();
                             }
                         }
-                        for (String i : (ArrayList<String>) names[0]) { //check for removed names
-                            if (!newNames[0].contains(i) && !i.equals(currentClient.getUsername())) {
+                        for (String i : (ArrayList<String>) namesDM[0]) { //check for removed names
+                            if (!newNamesDM[0].contains(i) && !i.equals(currentClient.getUsername())) {
                                 System.out.println("Removing Username: " + i);
-                                names[0].remove(i);
+                                namesDM[0].remove(i);
                                 //Use a consumer to iterate over array list with .forEach and delete buttons that leave.
                                 Arrays.asList(messageList.getComponents()).forEach((button) -> {
                                     if (((JButton) button).getText().equals(i)) {
+                                        messageList.remove(button);
+                                    }
+                                });
+                            }
+                        }
+
+                        //checking names for groups
+                        for (MessageGroup i : (ArrayList<MessageGroup>) newNamesGroup[0]) { //check for new names added to add to
+                            if (!namesGroup[0].contains(i)) { //names list and add a button for it
+                                namesGroup[0].add(i);
+                                JButton btn = new JButton(i.messageNameList.get(0));
+
+                                btn.setPreferredSize(new Dimension(200, 50));
+                                btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
+
+                                btn.addActionListener((ActionEvent e) -> {
+                                    statusLabel.setText(currentClient.serverName + "   •   " + btn.getText());
+                                    sendName = i.name;
+                                    sendGroup = true;
+                                    groupMessage = i;
+                                });
+
+                                messageList.add(btn);
+                                messagesScrollPane.revalidate();
+                                messagesScrollPane.repaint();
+                            }
+                        }
+                        for (MessageGroup i : (ArrayList<MessageGroup>) namesGroup[0]) { //check for removed names
+                            if (!newNamesGroup[0].contains(i)) {
+                                System.out.println("Removing Username: " + i);
+                                namesGroup[0].remove(i);
+                                //Use a consumer to iterate over array list with .forEach and delete buttons that leave.
+                                Arrays.asList(messageList.getComponents()).forEach((button) -> {
+                                    if (((JButton) button).getText().equals(i.messageNameList.get(0))) {
                                         messageList.remove(button);
                                     }
                                 });
@@ -436,21 +471,18 @@ public class DihCordClientUI extends JFrame {
                                 }
                             }
                             //TODO add new logic
-                            names[0].clear();
+                            namesDM[0].clear();
+                            namesGroup[0].clear();
                             //load new member list when client switches
                             //collects all dm names
                             Stream dmNameStream = currentClient.getDMMessages().stream().map((x) -> {
                                 return x.name;
                             });
 
-                            Stream groupNameStream = currentClient.getGroupMessages().stream().map((x) -> {
-                                return x.messageNameList.get(0);
-                            });
-
-                            newNames[0] = new ArrayList(Stream.concat(dmNameStream, groupNameStream).toList());
-                            for (String i : (ArrayList<String>) newNames[0]) { //check for new names added to add to
-                                if (!names[0].contains(i) && !i.equals(currentClient.getUsername())) { //names list and add a button for it
-                                    names[0].add(i);
+                            newNamesDM[0] = new ArrayList(dmNameStream.toList());
+                            for (String i : (ArrayList<String>) newNamesDM[0]) { //check for new names added to add to
+                                if (!namesDM[0].contains(i) && !i.equals(currentClient.getUsername())) { //names list and add a button for it
+                                    namesDM[0].add(i);
                                     JButton btn = new JButton(i);
 
                                     btn.setPreferredSize(new Dimension(200, 50));
@@ -458,6 +490,30 @@ public class DihCordClientUI extends JFrame {
                                     btn.addActionListener((ActionEvent e) -> {
                                         statusLabel.setText(currentClient.serverName + "   •   " + btn.getText());
                                         sendName = btn.getText();
+                                        sendGroup = false;
+                                        groupMessage = null;
+                                    });
+
+                                    messageList.add(btn);
+                                    messagesScrollPane.revalidate();
+                                    messagesScrollPane.repaint(); //keep this cuz ill use it later to display all the members !
+                                }
+                            }
+                            //for groups
+                            newNamesGroup[0] = currentClient.getGroupMessages();
+
+                            for (MessageGroup i : (ArrayList<MessageGroup>) newNamesGroup[0]) { //check for new names added to add to
+                                if (!namesGroup[0].contains(i)) { //names list and add a button for it
+                                    namesGroup[0].add(i);
+                                    JButton btn = new JButton(i.messageNameList.get(0));
+
+                                    btn.setPreferredSize(new Dimension(200, 50));
+                                    btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
+                                    btn.addActionListener((ActionEvent e) -> {
+                                        statusLabel.setText(currentClient.serverName + "   •   " + btn.getText());
+                                        sendName = i.name;
+                                        sendGroup = true;
+                                        groupMessage = i;
                                     });
 
                                     messageList.add(btn);
@@ -553,13 +609,24 @@ public class DihCordClientUI extends JFrame {
                         }
                         //get messages and names
                         ArrayList<MessageGroup> dmList = currentClient.getDMMessages();
-
+                        ArrayList<MessageGroup> groupList = currentClient.getGroupMessages();
+                        
                         String messagesStr = "<html>";
-                        for (int i = 0; i < dmList.size(); i++) { //display message of specific username
+                        //for dms 
+                        for (int i = 0; i < dmList.size(); i++) { //display message of specific username 
                             if (dmList.get(i).name.equals(sendName)) { //if messagegroup name is current selected person
-                                for (int j = 0; j < dmList.get(i).messageNameList.size(); j++) { //loop through all dms in list
+                                for (int j = 1; j < dmList.get(i).messageNameList.size(); j++) { //loop through all dms in list//start at one to avoid the initial init thing
                                     String safeMsg = dmList.get(i).messageDataList.get(j).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
                                     messagesStr += dmList.get(i).messageNameList.get(j) + ": " + safeMsg + "<br>";
+                                }
+                            }
+                        }
+                        for (int i = 0; i < groupList.size(); i++) { //display message of specific username
+                            //for groups 
+                            if (groupList.get(i).name.equals(sendName)) { //if messagegroup name is current selected person //start at 1 to avoid the group initializng
+                                for (int j = 1; j < groupList.get(i).messageNameList.size(); j++) { //loop through all dms in list
+                                    String safeMsg = groupList.get(i).messageDataList.get(j).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+                                    messagesStr += groupList.get(i).messageNameList.get(j) + ": " + safeMsg + "<br>";
                                 }
                             }
                         }

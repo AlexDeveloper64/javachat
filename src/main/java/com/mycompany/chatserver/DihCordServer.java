@@ -235,6 +235,37 @@ public class DihCordServer {
                             rOS.writeInt(hashL);
                             rOS.write(signedHash);
 
+                        } else if (messageType == 5) {
+                            String groupID = is.readUTF();
+
+                            byte[] encryptedData = new byte[is.readInt()];
+                            is.readFully(encryptedData);
+
+                            byte[] signature = new byte[is.readInt()];
+                            is.readFully(signature);
+
+                            //bs detector
+                            PublicKey socketKey = ipKeyMap.get(i.getInetAddress().getHostAddress() + ":" + i.getPort() + "");
+                            if (!eu.checkSignedHash(socketKey, encryptedData, signature)) {
+                                System.out.println("SIGNATURE MISMATCH");
+                                i.close();
+                                return;
+                            }
+                            
+                            //send to every group member
+                            for (String member : groupIDMembersMap.get(groupID)) {
+                                Socket memS = ipSocketMap.get(nameIPMap.get(member));
+                                DataOutputStream memOS = new DataOutputStream(memS.getOutputStream());
+                                
+                                memOS.writeInt(5); //msg type
+                                memOS.writeUTF(ipNameMap.get(i.getInetAddress().getHostAddress() + ":" + i.getPort() + "")); //sender
+                                memOS.writeUTF(groupID); //id of group
+                                memOS.writeInt(encryptedData.length); //data length
+                                memOS.write(encryptedData); //data
+                                memOS.writeInt(signature.length);//sig lenght
+                                memOS.write(signature); //sig
+                            }
+
                         }
                         Thread.sleep(100);
                     }
