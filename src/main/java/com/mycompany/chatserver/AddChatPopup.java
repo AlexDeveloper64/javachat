@@ -4,21 +4,18 @@
  */
 package com.mycompany.chatserver;
 
-import com.formdev.flatlaf.FlatLaf;
 import com.formdev.flatlaf.FlatLightLaf;
 import com.mycompany.chatserver.DihCordClient.MessageGroup;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.event.ActionEvent;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.JOptionPane;
-import javax.swing.JToggleButton;
 import javax.swing.JToggleButton;
 
 /**
@@ -77,6 +74,19 @@ public class AddChatPopup extends javax.swing.JDialog {
                             usersScrollPane.repaint();
                         }
                     }
+                    
+                    //removeif that replaces old iterating logic that causes errors
+                    names[0].removeIf((name)->{                        
+                        return !newNames[0].contains(name) && !name.equals(client.getUsername());
+                    });
+                    //delete all buttons that leave
+                    names[0].forEach((name)->{
+                        new ArrayList(Arrays.asList(usersList.getComponents())).removeIf((button)->{
+                            return ((JToggleButton) button).getText().equals(name);
+                        });
+                    });
+                    
+                    /* TODO delete if my new code works
                     for (String i : (ArrayList<String>) names[0]) { //check for removed names
                         if (!newNames[0].contains(i) && !i.equals(client.getUsername())) {
                             System.out.println("Removing Username: " + i);
@@ -88,7 +98,7 @@ public class AddChatPopup extends javax.swing.JDialog {
                                 }
                             });
                         }
-                    }
+                    }*/
                     
                     try {
                         Thread.sleep(1000);

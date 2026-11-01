@@ -14,6 +14,7 @@ import java.security.PublicKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -50,7 +51,7 @@ public class DihCordServer {
             private static ArrayList<SocketListener> instances = new ArrayList<>();
 
             public ArrayList<String> newNames = new ArrayList<>();
-            private Socket i;
+            public Socket i;
 
             public SocketListener(Socket i) {
                 this.i = i;
@@ -251,12 +252,12 @@ public class DihCordServer {
                                 i.close();
                                 return;
                             }
-                            
+
                             //send to every group member
                             for (String member : groupIDMembersMap.get(groupID)) {
                                 Socket memS = ipSocketMap.get(nameIPMap.get(member));
                                 DataOutputStream memOS = new DataOutputStream(memS.getOutputStream());
-                                
+
                                 memOS.writeInt(5); //msg type
                                 memOS.writeUTF(ipNameMap.get(i.getInetAddress().getHostAddress() + ":" + i.getPort() + "")); //sender
                                 memOS.writeUTF(groupID); //id of group
@@ -281,12 +282,25 @@ public class DihCordServer {
                     nameIPMap.remove(socketName);
                     ipNameMap.remove(socketIP);
                     names.remove(socketName);
+                    instances.remove(this); //remove myself from all the other instances
 
-                    instances.forEach((instance) -> {
-                        names.forEach((x) -> {
+                    groupIDMembersMap.forEach((groupID, members) -> { //loop through every group
+                        if (Arrays.stream(members).anyMatch((x) -> {//check if members in group contain my name
+                            return x.equals(socketName);
+                        })) {
+                            String[] newMembers = Arrays.stream(members).filter((x) -> { //filter out my own name from the stream
+                                return !x.equals(socketName);
+                            }).toArray(String[]::new);
+                            groupIDMembersMap.put(groupID, newMembers); //update with new names in group
+                        }
+                    });
+
+                    instances.forEach((instance) -> { //loop through every single socketListener(all the clients)
+                        names.forEach((x) -> { //add every single name to the newNames part of every instance (socket)
                             instance.newNames.add(x);
                         });
                     });
+
                     try {
                         i.close(); //close socket to free resources
                     } catch (IOException ex1) {
@@ -312,7 +326,6 @@ public class DihCordServer {
             }
 
             @Override
-            //the run method of the thread
             public void run() {
                 while (true) {
                     try {
@@ -370,7 +383,7 @@ public class DihCordServer {
                         sL.start();
 
                         //loops through all listeners, deleting dead ones (that died from socket closure)
-                        socketListeners.forEach((listener) -> {
+                        /*socketListeners.forEach((listener) -> { //CONCURRENT MODIFICATION ERROR FIXME
                             if (!listener.isAlive()) {
                                 socketListeners.remove(listener);
                             } else {
@@ -378,7 +391,19 @@ public class DihCordServer {
                                     listener.newNames.add(name);
                                 });
                             }
-                        }); //add all names to new names on EVERY thread                        
+                        });*/
+                        //add all names to new names on EVERY thread   
+
+                        //deletes all dead (disconnected) listenres
+                        socketListeners.removeIf((x) -> {
+                            return !x.isAlive();
+                        });
+                        //updates list for all alive listeners seperately to avoid Conc. Mod. Exception
+                        socketListeners.forEach((listener)->{
+                            names.forEach((name)->{
+                                listener.newNames.add(name);
+                            });
+                        });
 
                         System.out.println("Address: " + s.getInetAddress().getHostAddress() + ":" + s.getPort() + "\nName: " + usernameUTF + "\nKey: " + ipKeyMap.get(s.getInetAddress().getHostAddress() + ":" + s.getPort() + ""));
                         Thread.sleep(100);

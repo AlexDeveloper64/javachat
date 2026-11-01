@@ -59,7 +59,7 @@ public class DihCordClient {
     public ArrayList<MessageGroup> dmList = new ArrayList<>();
     public ArrayList<MessageGroup> groupList = new ArrayList<>();
 
-    //usernamess
+    //members (updated by server)
     private ArrayList<String> memberList = new ArrayList<>();
 
     private String username;
@@ -69,6 +69,7 @@ public class DihCordClient {
     private HashMap<String, String> groupIDName = new HashMap<>();
     private HashMap<String, String> groupIDOwner = new HashMap<>();
     private HashMap<String, SecretKey> groupIDKey = new HashMap<>();
+    private HashMap<String, MessageGroup> groupIDMessageGroup = new HashMap<>();
 
     private ArrayList<String> groupIDs = new ArrayList<>();
 
@@ -182,6 +183,38 @@ public class DihCordClient {
                                 //clear memberlist and refresh it by adding current members (handles joins and leaves)
                                 memberList.clear();
                                 memberList.addAll(Arrays.asList(results));
+
+                                //if a group has a member not in the memberlist, remove them
+                                groupIDMembers.forEach((String groupID, String[] members) -> {
+                                    ArrayList<String> membersList = new ArrayList(Arrays.asList(members)); //mebers in group
+                                    for (String str : membersList) {
+                                        if (!memberList.contains(str)) {
+                                            membersList.remove(str);
+                                            System.out.println("Member: " + str + " left group: " + groupID);
+                                        }
+                                    }
+                                    
+                                    groupIDMembers.put(groupID, membersList.toArray(String[]::new));
+
+                                    MessageGroup mGroup = groupIDMessageGroup.get(groupID);
+                                    //if im the owner
+                                    if (mGroup.messageDataList.get(0).equals(username)) {
+                                        try {
+                                            //update record for new key
+                                            SecretKey newGroupKey = heu.createAESKey();
+                                            groupIDKey.put(groupID, newGroupKey);
+                                            //fanout new key
+                                            fanOutGroupKey(groupID, groupIDMembers.get(groupID), newGroupKey);
+                                            
+                                        } catch (NoSuchAlgorithmException ex) {
+                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                        } catch (InterruptedException ex) {
+                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                        } catch (Exception ex) {
+                                            Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
+                                        }
+                                    }
+                                });
                             }
                             case 3 -> { //ad sign
 
@@ -262,8 +295,8 @@ public class DihCordClient {
                                     @Override
                                     public void run() {
                                         try {
-                                            System.out.println("Checking Key for: " + senderName);
-                                            if (!heu.checkSignedHash(requestPublicKey(senderName), encryptedKey, signedHash)) {
+                                            System.out.println("Checking Key for: " + groupIDMessageGroup.get(groupID).messageDataList.get(0));
+                                            if (!heu.checkSignedHash(requestPublicKey(groupIDMessageGroup.get(groupID).messageDataList.get(0)), encryptedKey, signedHash)) {
                                                 System.out.println("SIGN MISMATCH");
                                                 return;
                                             }
@@ -286,9 +319,9 @@ public class DihCordClient {
                                 int dataLength = is.readInt();
                                 byte[] encryptedData = new byte[dataLength];
                                 is.readFully(encryptedData);
-                                
+
                                 byte[] dataBytes = heu.aesDecrypt(groupIDKey.get(groupID), heu.createPackage(Pckg.TYPE_AES, encryptedData));
-                                String data = new String(dataBytes,StandardCharsets.UTF_8);
+                                String data = new String(dataBytes, StandardCharsets.UTF_8);
 
                                 int sigLength = is.readInt();
                                 byte[] signature = new byte[sigLength];
@@ -302,11 +335,10 @@ public class DihCordClient {
                                                 System.out.println("Auth failed for message type 5");
                                                 return;
                                             }
-                                            
+
                                             addMessageEntry(GROUP, groupID, senderName, data);
                                             System.out.println("MESSAGE RECEIVED FOR: " + groupID + " FROM: " + senderName + ": " + data);
-                                            
-                                            
+
                                         } catch (IOException | InterruptedException ex) {
                                             Logger.getLogger(DihCordClient.class.getName()).log(Level.SEVERE, null, ex);
                                         }
@@ -402,6 +434,7 @@ public class DihCordClient {
     }
 
     public void addMessageEntry(int type, String groupName, String messageName, String messageData) {
+        //Adding entries for groups
         if (type == GROUP) {
             //for groups the first message is always the group Name and Owner Name
             if (!groupList.stream().anyMatch((x) -> { //make new group if none exist
@@ -412,6 +445,7 @@ public class DihCordClient {
                 group.messageDataList.add(messageData);
 
                 groupList.add(group);
+                groupIDMessageGroup.put(groupName, group);
             } else {
                 groupList.forEach((x) -> { //add data to already existing group
                     if (x.name.equals(groupName)) { //if the groupName provided matches the group name inside
@@ -422,7 +456,7 @@ public class DihCordClient {
             }
             return;
         }
-
+        //adding entries for DMs
         if (!dmList.stream().anyMatch((x) -> { //make new group if none exist
             return x.name.equals(groupName);
         })) {
@@ -445,7 +479,6 @@ public class DihCordClient {
         DataOutputStream os = new DataOutputStream(s.getOutputStream());
 
         //addMessageEntry(GROUP, groupID, username, message);
-
         byte[] messageBytes = message.getBytes(StandardCharsets.UTF_8);
         System.out.println("KEY: " + groupIDKey.get(groupID));
         byte[] encryptedData = heu.aesEncrypt(groupIDKey.get(groupID), messageBytes).pack();
@@ -509,23 +542,23 @@ public class DihCordClient {
 
     public static void main(String[] args) throws Exception {
         //DihCordClient c = new DihCordClient(5000, "127.0.0.1");
-        
+
         KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
         kpg.initialize(3072);
         KeyPair kp = kpg.genKeyPair();
-        
+
         EncryptionUtil ee = new EncryptionUtil();
         SecretKey oKey = ee.createAESKey();
         byte[] edata = ee.aesEncrypt(oKey, "skibidi".getBytes(StandardCharsets.UTF_8)).pack();
-        
+
         byte[] oKeyBytes = oKey.getEncoded();
         byte[] encryptedK = ee.hybridEncrypt(kp.getPublic(), oKeyBytes).pack();
-        
+
         byte[] decrypedK = ee.hybridDecrypt(kp.getPrivate(), ee.createPackage(Pckg.TYPE_HYBRID, encryptedK));
-        SecretKey newKey = new SecretKeySpec(decrypedK,"AES");
-        
+        SecretKey newKey = new SecretKeySpec(decrypedK, "AES");
+
         byte[] udata = ee.aesDecrypt(newKey, ee.createPackage(Pckg.TYPE_AES, edata));
-        System.out.println(new String(udata,StandardCharsets.UTF_8));
+        System.out.println(new String(udata, StandardCharsets.UTF_8));
     }
 
 }
