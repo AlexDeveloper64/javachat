@@ -48,9 +48,9 @@ Panel 2: Server Bar Panel w/ the server scrollpane and whatever else I add later
             -Uses BorderLayout for resizing of the server thingy when the button is pressed
  */
 public class DihCordClientUI extends JFrame {
-
+    
     private DihCordClient currentClient;
-
+    
     public JButton sendButton;
     public JTextArea sendArea;
     public JLabel msgLabel;
@@ -58,13 +58,13 @@ public class DihCordClientUI extends JFrame {
     private String sendName;
     private MessageGroup groupMessage;
     private boolean sendGroup;
-
+    
     final int COLLAPSE_SPEED = 20;
     Color globalFontColour = Color.BLACK;
-
+    
     public DihCordClientUI() {
         FlatDarkLaf.setup();
-
+        
         SwingUtilities.invokeLater(() -> {
             JPanel mainPanel = new JPanel(new BorderLayout());
 
@@ -90,19 +90,19 @@ public class DihCordClientUI extends JFrame {
 
             //Send Box + Msg Label
             sendButton = new JButton("Send");
-
+            
             sendArea = new JTextArea();
             sendArea.setLineWrap(true);
             sendArea.setWrapStyleWord(true);
-
+            
             JScrollPane sendPane = new JScrollPane(sendArea);
-
+            
             msgLabel = new JLabel("gyat");
             msgLabel.setOpaque(true);
             msgLabel.setBackground(Color.white);
             msgLabel.setHorizontalAlignment(SwingConstants.LEFT);
             msgLabel.setVerticalAlignment(SwingConstants.TOP);
-
+            
             JPanel msgPanel = new JPanel(new BorderLayout());
             msgPanel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
             msgPanel.add(msgLabel);
@@ -112,11 +112,35 @@ public class DihCordClientUI extends JFrame {
             JButton visMode = new JButton();
             visMode.setPreferredSize(new Dimension(40, 40));
 
+            //group buttons
+            JButton viewMemberList = new JButton("👥");
+            viewMemberList.setPreferredSize(new Dimension(40, 40));
+            
+            JButton leaveChat = new JButton("🚪");
+            leaveChat.setPreferredSize(new Dimension(40, 40));
+            
+            leaveChat.addActionListener((ActionEvent e) -> {
+                currentClient.leaveGroup(groupMessage.name);
+            });
+
+            //actionlisteners for the group buttons
+            //view member button
+            viewMemberList.addActionListener((ActionEvent e) -> {
+                MemberListPopup a = new MemberListPopup(this, false, currentClient, globalFontColour, groupMessage, groupMessage.name);
+                a.setVisible(true);
+            });
+
+            //all buttons on the top left bar
+            JPanel leftTopBarButtons = new JPanel(new BorderLayout());
+            leftTopBarButtons.add(visMode, BorderLayout.EAST);
+            leftTopBarButtons.add(viewMemberList, BorderLayout.CENTER);
+            leftTopBarButtons.add(leaveChat, BorderLayout.WEST);
+
             //Show Server List
             JButton serverListBtn = new JButton(">");
             boolean sListOpen[] = {true};
             serverListBtn.setPreferredSize(new Dimension(40, 40));
-
+            
             int preferredWidth[] = {270};
             serverListBtn.addActionListener((ActionEvent e) -> {
                 serverListBtn.setEnabled(false);
@@ -136,11 +160,11 @@ public class DihCordClientUI extends JFrame {
                         }
                     });
                     t.start();
-
+                    
                     sListOpen[0] = false;
                 } else { //Opens Server List
                     serverListBtn.setText(">");
-
+                    
                     Timer t = new Timer(16, (ActionEvent e1) -> {
                         preferredWidth[0] += COLLAPSE_SPEED;
                         serverPanel.setPreferredSize(new Dimension(preferredWidth[0], serverPanel.getHeight()));
@@ -153,7 +177,7 @@ public class DihCordClientUI extends JFrame {
                         }
                     });
                     t.start();
-
+                    
                     sListOpen[0] = true;
                 }
             });
@@ -162,7 +186,7 @@ public class DihCordClientUI extends JFrame {
             JPanel topBar = new JPanel(new BorderLayout());
             topBar.setPreferredSize(new Dimension(0, 50));
             topBar.setMinimumSize(new Dimension(0, 50));
-            topBar.add(visMode, BorderLayout.EAST);
+            topBar.add(leftTopBarButtons, BorderLayout.EAST);
             topBar.add(serverListBtn, BorderLayout.WEST);
 
             //Naming Label for server and current message
@@ -232,7 +256,7 @@ public class DihCordClientUI extends JFrame {
                     } else {
                         currentClient.makeMessage(sendName, msg);
                     }
-
+                    
                 } catch (Exception ex) {
                     Logger.getLogger(DihCordClientUI.class.getName()).log(Level.SEVERE, null, ex);
                 }
@@ -241,29 +265,29 @@ public class DihCordClientUI extends JFrame {
             //<editor-fold desc="Message List Buttons & Pane">
             JPanel messageList = new JPanel();
             messageList.setLayout(new BoxLayout(messageList, BoxLayout.Y_AXIS));
-
+            
             JTextField searchMembers = new JTextField("Search Members");
             searchMembers.setPreferredSize(new Dimension(200, 50));
             searchMembers.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
             searchMembers.setAlignmentX(LEFT_ALIGNMENT);
-
+            
             JButton addMessage = new JButton("Create DM");
             addMessage.setPreferredSize(new Dimension(200, 50));
             addMessage.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
             addMessage.setAlignmentX(LEFT_ALIGNMENT);
-
+            
             addMessage.addActionListener((ActionEvent e) -> {
-                AddChatPopup add = new AddChatPopup(this, true, currentClient, globalFontColour, currentClient.getDMMessages(), currentClient.getGroupMessages());
+                AddChatPopup add = new AddChatPopup(this, true, currentClient, globalFontColour);
                 add.setVisible(true);
             });
-
+            
             JPanel messageListWrapper = new JPanel();
             messageListWrapper.setLayout(new BoxLayout(messageListWrapper, BoxLayout.Y_AXIS));
             messageListWrapper.add(searchMembers);
             messageListWrapper.add(addMessage);
             messageListWrapper.add(messagesScrollPane);
             messagesScrollPane.setViewportView(messageList);
-
+            
             serverPanel.add(messageListWrapper, BorderLayout.EAST);
 
             //adding new member button
@@ -272,7 +296,7 @@ public class DihCordClientUI extends JFrame {
             ArrayList[] namesGroup = {new ArrayList<MessageGroup>()};
             ArrayList[] newNamesDM = {new ArrayList<String>()};
             ArrayList[] newNamesGroup = {new ArrayList<MessageGroup>()};
-
+            
             new Thread() {
                 @Override
                 public void run() {
@@ -291,7 +315,7 @@ public class DihCordClientUI extends JFrame {
                         Stream dmNameStream = currentClient.getDMMessages().stream().map((x) -> {
                             return x.name;
                         });
-
+                        
                         newNamesDM[0] = new ArrayList(dmNameStream.toList());
                         newNamesGroup[0] = currentClient.getGroupMessages();
 
@@ -300,17 +324,17 @@ public class DihCordClientUI extends JFrame {
                             if (!namesDM[0].contains(i) && !i.equals(currentClient.getUsername())) { //names list and add a button for it
                                 namesDM[0].add(i);
                                 JButton btn = new JButton(i);
-
+                                
                                 btn.setPreferredSize(new Dimension(200, 50));
                                 btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
-
+                                
                                 btn.addActionListener((ActionEvent e) -> {
                                     statusLabel.setText(currentClient.serverName + "   •   " + btn.getText());
                                     sendName = btn.getText();
                                     sendGroup = false;
                                     groupMessage = null;
                                 });
-
+                                
                                 messageList.add(btn);
                                 messagesScrollPane.revalidate();
                                 messagesScrollPane.repaint();
@@ -334,17 +358,17 @@ public class DihCordClientUI extends JFrame {
                             if (!namesGroup[0].contains(i)) { //names list and add a button for it
                                 namesGroup[0].add(i);
                                 JButton btn = new JButton(i.messageNameList.get(0));
-
+                                
                                 btn.setPreferredSize(new Dimension(200, 50));
                                 btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
-
+                                
                                 btn.addActionListener((ActionEvent e) -> {
                                     statusLabel.setText(currentClient.serverName + "   •   " + btn.getText());
                                     sendName = i.name;
                                     sendGroup = true;
                                     groupMessage = i;
                                 });
-
+                                
                                 messageList.add(btn);
                                 messagesScrollPane.revalidate();
                                 messagesScrollPane.repaint();
@@ -362,7 +386,7 @@ public class DihCordClientUI extends JFrame {
                                 });
                             }
                         }
-
+                        
                         try {
                             Thread.sleep(1000);
                         } catch (InterruptedException ex) {
@@ -371,7 +395,7 @@ public class DihCordClientUI extends JFrame {
                     }
                 }
             }.start();
-
+            
             searchMembers.addFocusListener(new FocusListener() {
                 @Override
                 public void focusGained(FocusEvent e) {
@@ -379,7 +403,7 @@ public class DihCordClientUI extends JFrame {
                     searchMembers.setFont(searchMembers.getFont().deriveFont(Font.PLAIN));
                     searchMembers.setForeground(globalFontColour);
                 }
-
+                
                 @Override
                 public void focusLost(FocusEvent e) {
                     searchMembers.setText("Search Members");
@@ -392,11 +416,11 @@ public class DihCordClientUI extends JFrame {
                 @Override
                 public void keyTyped(KeyEvent e) {
                 }
-
+                
                 @Override
                 public void keyPressed(KeyEvent e) {
                 }
-
+                
                 @Override
                 public void keyReleased(KeyEvent e) {
                     boolean result = false; //to make text red if no result
@@ -424,28 +448,29 @@ public class DihCordClientUI extends JFrame {
             //<editor-fold desc="Server List Buttons & Pane">
             JPanel serverList = new JPanel();
             serverList.setLayout(new BoxLayout(serverList, BoxLayout.Y_AXIS));
-
+            
             JButton addServer = new JButton("(+)");
-
+            
             addServer.setPreferredSize(new Dimension(50, 50));
             addServer.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
-
+            
             serverList.add(addServer);
-
+            
             serverScrollPane.setViewportView(serverList);
 
             //for adding a new server 
+            boolean testMode = true;
             addServer.addActionListener((ActionEvent e) -> {
                 try {
                     ServerDialog d = new ServerDialog(this, true);
                     d.setVisible(true);
-
-                    String ip = d.serverIP;
-                    String port = d.serverPort;
+                    
+                    String ip = testMode ? "localhost" : d.serverIP;
+                    String port = testMode ? "5000" : d.serverPort;
                     String name = d.serverName;
-
+                    
                     DihCordClient cl = new DihCordClient(Integer.parseInt(port), ip);
-
+                    
                     JButton btn = new JButton(name) {
                         public String inIP = ip;
                         public String inPort = port;
@@ -478,13 +503,13 @@ public class DihCordClientUI extends JFrame {
                             Stream dmNameStream = currentClient.getDMMessages().stream().map((x) -> {
                                 return x.name;
                             });
-
+                            
                             newNamesDM[0] = new ArrayList(dmNameStream.toList());
                             for (String i : (ArrayList<String>) newNamesDM[0]) { //check for new names added to add to
                                 if (!namesDM[0].contains(i) && !i.equals(currentClient.getUsername())) { //names list and add a button for it
                                     namesDM[0].add(i);
                                     JButton btn = new JButton(i);
-
+                                    
                                     btn.setPreferredSize(new Dimension(200, 50));
                                     btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
                                     btn.addActionListener((ActionEvent e) -> {
@@ -493,7 +518,7 @@ public class DihCordClientUI extends JFrame {
                                         sendGroup = false;
                                         groupMessage = null;
                                     });
-
+                                    
                                     messageList.add(btn);
                                     messagesScrollPane.revalidate();
                                     messagesScrollPane.repaint(); //keep this cuz ill use it later to display all the members !
@@ -501,12 +526,12 @@ public class DihCordClientUI extends JFrame {
                             }
                             //for groups
                             newNamesGroup[0] = currentClient.getGroupMessages();
-
+                            
                             for (MessageGroup i : (ArrayList<MessageGroup>) newNamesGroup[0]) { //check for new names added to add to
                                 if (!namesGroup[0].contains(i)) { //names list and add a button for it
                                     namesGroup[0].add(i);
                                     JButton btn = new JButton(i.messageNameList.get(0));
-
+                                    
                                     btn.setPreferredSize(new Dimension(200, 50));
                                     btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
                                     btn.addActionListener((ActionEvent e) -> {
@@ -515,22 +540,22 @@ public class DihCordClientUI extends JFrame {
                                         sendGroup = true;
                                         groupMessage = i;
                                     });
-
+                                    
                                     messageList.add(btn);
                                     messagesScrollPane.revalidate();
                                     messagesScrollPane.repaint(); //keep this cuz ill use it later to display all the members !
                                 }
                             }
-
+                            
                             messagesScrollPane.repaint();
                             messagesScrollPane.revalidate();
                         }
-
+                        
                     };
-
+                    
                     btn.setPreferredSize(new Dimension(50, 50));
                     btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
-
+                    
                     serverList.add(btn);
                     serverScrollPane.revalidate();
                     serverScrollPane.repaint();
@@ -543,14 +568,14 @@ public class DihCordClientUI extends JFrame {
             //light or dark mode
             AtomicBoolean mode = new AtomicBoolean(true);
             visMode.addActionListener((ActionEvent e) -> {
-
+                
                 ImageIcon frames[] = new ImageIcon[10];
                 for (int i = 0; i < frames.length; i++) {
                     ImageIcon icon = new ImageIcon(new ImageIcon(DihCordClientUI.class.getResource("/LightDarkButton/" + i + ".png")).getImage().getScaledInstance(60, 40, Image.SCALE_AREA_AVERAGING));
-
+                    
                     frames[i] = icon;
                 }
-
+                
                 if (mode.get()) { //Light Mode Enable
                     globalFontColour = Color.BLACK;
                     mode.set(!mode.get());
@@ -559,7 +584,7 @@ public class DihCordClientUI extends JFrame {
                     msgPanel.setBackground(Color.white);
                     msgLabel.setBackground(Color.white);
                     msgLabel.setForeground(globalFontColour);
-
+                    
                     final int frame[] = new int[1];
                     Timer timer = new Timer(20, (ActionEvent e1) -> {
                         visMode.setIcon(frames[frame[0]]);
@@ -570,7 +595,7 @@ public class DihCordClientUI extends JFrame {
                         }
                     });
                     timer.start();
-
+                    
                 } else { //Dark Mode Enable
                     globalFontColour = Color.WHITE;
                     mode.set(!mode.get());
@@ -579,7 +604,7 @@ public class DihCordClientUI extends JFrame {
                     msgPanel.setBackground(new Color(76, 80, 82));
                     msgLabel.setBackground(new Color(76, 80, 82));
                     msgLabel.setForeground(Color.white);
-
+                    
                     final int frame[] = new int[1];
                     frame[0] = 9;
                     Timer timer = new Timer(20, (ActionEvent e1) -> {
@@ -610,7 +635,6 @@ public class DihCordClientUI extends JFrame {
                         //get messages and names
                         ArrayList<MessageGroup> dmList = currentClient.getDMMessages();
                         ArrayList<MessageGroup> groupList = currentClient.getGroupMessages();
-                        
                         String messagesStr = "<html>";
                         //for dms 
                         for (int i = 0; i < dmList.size(); i++) { //display message of specific username 
@@ -631,7 +655,7 @@ public class DihCordClientUI extends JFrame {
                             }
                         }
                         msgLabel.setText(messagesStr + "</html>");
-
+                        
                         try {
                             Thread.sleep(100);
                         } catch (InterruptedException ex) {
@@ -645,16 +669,16 @@ public class DihCordClientUI extends JFrame {
             mainPanel.add(serverPanel, BorderLayout.WEST);
             mainPanel.add(contentPanel, BorderLayout.CENTER);
             this.add(mainPanel);
-
-            this.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+            
+            this.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
             this.setSize(500, 500);
             this.setVisible(true);
-
+            
         });
     }
-
+    
     public static void main(String[] args) {
         DihCordClientUI d = new DihCordClientUI();
     }
-
+    
 }

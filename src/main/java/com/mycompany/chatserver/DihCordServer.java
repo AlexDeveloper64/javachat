@@ -28,21 +28,24 @@ public class DihCordServer {
     private ServerSocket ss;
     //private ArrayList<Socket> socketList;
 
+    //Hasmap to match IP (as key) to socket (as value) for routing stuff
+    HashMap<String, Socket> ipSocketMap = new HashMap<>();
+    //Hashmap to match IP to public key
+    HashMap<String, PublicKey> ipKeyMap = new HashMap<>();
+    //Hashmap to match name to the IP (and port)
+    HashMap<String, String> nameIPMap = new HashMap<>();
+    //Hashmap to match IP to name (like the opposite of the above one)
+    HashMap<String, String> ipNameMap = new HashMap<>();
+    //member list with index to return to thing + one to return only new members
+    ArrayList<String> names = new ArrayList<>();
+    //group maps
+    HashMap<String, String[]> groupIDMembersMap = new HashMap<>();
+    HashMap<String, String> groupIDOwnerMap = new HashMap<>();
+
     public DihCordServer(int port) throws Exception {
         ss = new ServerSocket(port);
-        //Hasmap to match IP (as key) to socket (as value) for routing stuff
-        HashMap<String, Socket> ipSocketMap = new HashMap<>();
-        //Hashmap to match IP to public key
-        HashMap<String, PublicKey> ipKeyMap = new HashMap<>();
-        //Hashmap to match name to the IP (and port)
-        HashMap<String, String> nameIPMap = new HashMap<>();
-        //Hashmap to match IP to name (like the opposite of the above one)
-        HashMap<String, String> ipNameMap = new HashMap<>();
-        //member list with index to return to thing + one to return only new members
-        ArrayList<String> names = new ArrayList<>();
-
         //group stuff
-        HashMap<String, String[]> groupIDMembersMap = new HashMap<>();
+        
 
         int groupID[] = {0};
         //Thread system, 1 thread per socket
@@ -178,6 +181,9 @@ public class DihCordServer {
                                 i.close();
                                 return;
                             }
+                            
+                            //save owner
+                            groupIDOwnerMap.put(groupID[0]+"", getUsernameFromSocket(i));
 
                             for (String str : membersArr) {
                                 if (nameIPMap.containsKey(str)) {
@@ -252,6 +258,11 @@ public class DihCordServer {
                                 i.close();
                                 return;
                             }
+                            String sender = getUsernameFromSocket(i);
+                            if (!Arrays.asList(groupIDMembersMap.get(groupID)).contains(sender)) {
+                                System.out.println("non member tried to send to group");
+                                return;
+                            }
 
                             //send to every group member
                             for (String member : groupIDMembersMap.get(groupID)) {
@@ -265,6 +276,91 @@ public class DihCordServer {
                                 memOS.write(encryptedData); //data
                                 memOS.writeInt(signature.length);//sig lenght
                                 memOS.write(signature); //sig
+                            }
+
+                        } else if (messageType == 6) {
+                            String groupID = is.readUTF();
+                            String groupName = is.readUTF();
+                            String groupMems = is.readUTF();
+
+                            int sigLength = is.readInt();
+                            byte[] signature = new byte[sigLength];
+                            is.readFully(signature);
+
+                            //bs detector
+                            PublicKey socketKey = ipKeyMap.get(i.getInetAddress().getHostAddress() + ":" + i.getPort() + "");
+                            if (!eu.checkSignedHash(socketKey, (groupName + groupMems).getBytes(StandardCharsets.UTF_8), signature)) {
+                                System.out.println("SIGNATURE MISMATCH");
+                                i.close();
+                                return;
+                            }
+
+                            String sender = getUsernameFromSocket(i);
+                            if (!Arrays.asList(groupIDMembersMap.get(groupID)).contains(sender)) {
+                                System.out.println("non member tried to send to group");
+                                return;
+                            }
+                            
+                            System.out.println("Writing message 6 to: " + Arrays.toString(groupIDMembersMap.get(groupID)));
+
+                            ArrayList<String> originalMembers = new ArrayList(Arrays.asList(groupIDMembersMap.get(groupID)));
+                            ArrayList<String> newMembers = new ArrayList(Arrays.asList(groupMems.split(", ")));
+
+                            //detects added members
+                            ArrayList<String> addedMembers = new ArrayList(newMembers.stream().filter((member) -> {
+                                return !(originalMembers.contains(member)); //detects by checking when a anew name appears
+                            }).toList());
+
+                            ArrayList<String> removedMembers = new ArrayList(originalMembers.stream().filter((member) -> {
+                                return !newMembers.contains(member);
+                            }).toList());
+
+                            //sp that the message is sent to ALL original members (including ones that have to leave) and new ones.
+                            ArrayList<String> newMemberList = new ArrayList<>();
+                            newMemberList.addAll(originalMembers);
+                            newMemberList.addAll(addedMembers);
+                            newMemberList.removeAll(removedMembers);
+
+                            System.out.println("Removed Members: " + removedMembers);
+                            System.out.println("Updated Members: " + newMemberList);
+
+                            //to ensure owner adds group
+                            //TODO ensure client side verificaiton for member adding
+                            
+                            //checks if user is owner 
+                            if (removedMembers.size()>1 && !getUsernameFromSocket(i).equals(groupIDOwnerMap.get(groupID))) {
+                                System.out.println("Non owner removing members");
+                                return;
+                            }
+                            //allows non owners to leave
+                            if (!removedMembers.isEmpty() && !removedMembers.getFirst().equals(getUsernameFromSocket(i))){
+                                System.out.println("Non owner removing 1 member but not self");
+                                return;
+                            }
+                            //checks if adder is owner
+                            if (!addedMembers.isEmpty() && !getUsernameFromSocket(i).equals(groupIDOwnerMap.get(groupID))) {
+                                System.out.println("Non owner adding members");
+                                return;
+                            }
+                            
+                            
+                            addedMembers.addAll(originalMembers);
+                            System.out.println("Added Members: " + addedMembers);
+
+                            groupIDMembersMap.put(groupID, newMemberList.toArray(String[]::new));
+
+                            for (String member : addedMembers) {
+                                Socket memS = ipSocketMap.get(nameIPMap.get(member));
+                                DataOutputStream memOS = new DataOutputStream(memS.getOutputStream());
+
+                                memOS.writeInt(6);
+                                memOS.writeUTF(ipNameMap.get(i.getInetAddress().getHostAddress() + ":" + i.getPort() + "")); //name of sender
+                                memOS.writeUTF(groupID);
+                                memOS.writeUTF(groupName);
+                                memOS.writeUTF(groupMems);
+                                memOS.writeInt(sigLength);
+                                memOS.write(signature);
+
                             }
 
                         }
@@ -305,9 +401,8 @@ public class DihCordServer {
                         i.close(); //close socket to free resources
                     } catch (IOException ex1) {
                     }
-
                     //run=false;
-                    return;
+
                 } catch (IOException | InterruptedException ex) {
                     Logger.getLogger(DihCordServer.class.getName()).log(Level.SEVERE, null, ex);
                 }
@@ -382,25 +477,14 @@ public class DihCordServer {
                         socketListeners.add(sL);
                         sL.start();
 
-                        //loops through all listeners, deleting dead ones (that died from socket closure)
-                        /*socketListeners.forEach((listener) -> { //CONCURRENT MODIFICATION ERROR FIXME
-                            if (!listener.isAlive()) {
-                                socketListeners.remove(listener);
-                            } else {
-                                names.forEach((name) -> {
-                                    listener.newNames.add(name);
-                                });
-                            }
-                        });*/
                         //add all names to new names on EVERY thread   
-
                         //deletes all dead (disconnected) listenres
                         socketListeners.removeIf((x) -> {
                             return !x.isAlive();
                         });
                         //updates list for all alive listeners seperately to avoid Conc. Mod. Exception
-                        socketListeners.forEach((listener)->{
-                            names.forEach((name)->{
+                        socketListeners.forEach((listener) -> {
+                            names.forEach((name) -> {
                                 listener.newNames.add(name);
                             });
                         });
@@ -415,6 +499,11 @@ public class DihCordServer {
 
         }
         new AcceptThread(ss).start(); //accept sockets, get their Public Key and Username to store to the HashMap
+    }
+
+    public String getUsernameFromSocket(Socket s) {
+        String address = s.getInetAddress().getHostAddress() + ":" + s.getPort() + "";
+        return ipNameMap.get(address);
     }
 
     public static void main(String[] args) throws IOException, InterruptedException, Exception {

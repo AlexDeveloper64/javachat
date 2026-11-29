@@ -5,17 +5,21 @@
 package com.mycompany.chatserver;
 
 import com.formdev.flatlaf.FlatLightLaf;
-import com.mycompany.chatserver.DihCordClient.MessageGroup;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.event.ActionEvent;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.swing.JButton;
+import javax.swing.JDialog;
 import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JToggleButton;
 
 /**
@@ -33,16 +37,19 @@ public class AddChatPopup extends javax.swing.JDialog {
      */
     DihCordClient client;
     Color globalFontColour;
-    ArrayList<MessageGroup> dmList;
-    ArrayList<MessageGroup> groupList;
+
+    public AddChatPopup(DihCordClient client, Color globalFontColour, JDialog parent, boolean modal){
+        super(parent,modal);
+        initComponents();
+        this.client = client;
+        this.globalFontColour = globalFontColour;
+    }
     
-    public AddChatPopup(java.awt.Frame parent, boolean modal, DihCordClient client, Color globalFontColour, ArrayList<MessageGroup> dmList, ArrayList<MessageGroup> groupList) {
+    public AddChatPopup(java.awt.Frame parent, boolean modal, DihCordClient client, Color globalFontColour) {
         super(parent, modal);
         initComponents();
         this.client = client;
         this.globalFontColour = globalFontColour;
-        this.dmList = dmList;
-        this.groupList = groupList;
 
         //for showing a new member 
         ArrayList[] names = {new ArrayList<String>()};
@@ -65,41 +72,27 @@ public class AddChatPopup extends javax.swing.JDialog {
                         if (!names[0].contains(i) && !i.equals(client.getUsername())) { //names list and add a button for it
                             names[0].add(i);
                             JToggleButton btn = new JToggleButton(i);
-                            
+
                             btn.setPreferredSize(new Dimension(200, 50));
                             btn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 50));
-                            
+
                             usersList.add(btn);
                             usersScrollPane.revalidate();
                             usersScrollPane.repaint();
                         }
                     }
-                    
+
                     //removeif that replaces old iterating logic that causes errors
-                    names[0].removeIf((name)->{                        
+                    names[0].removeIf((name) -> {
                         return !newNames[0].contains(name) && !name.equals(client.getUsername());
                     });
                     //delete all buttons that leave
-                    names[0].forEach((name)->{
-                        new ArrayList(Arrays.asList(usersList.getComponents())).removeIf((button)->{
+                    names[0].forEach((name) -> {
+                        new ArrayList(Arrays.asList(usersList.getComponents())).removeIf((button) -> {
                             return ((JToggleButton) button).getText().equals(name);
                         });
                     });
-                    
-                    /* TODO delete if my new code works
-                    for (String i : (ArrayList<String>) names[0]) { //check for removed names
-                        if (!newNames[0].contains(i) && !i.equals(client.getUsername())) {
-                            System.out.println("Removing Username: " + i);
-                            names[0].remove(i);
-                            //Use a consumer to iterate over array list with .forEach and delete buttons that leave.
-                            Arrays.asList(usersList.getComponents()).forEach((button) -> {
-                                if (((JToggleButton) button).getText().equals(i)) {
-                                    usersList.remove(button);
-                                }
-                            });
-                        }
-                    }*/
-                    
+
                     try {
                         Thread.sleep(1000);
                     } catch (InterruptedException ex) {
@@ -223,6 +216,14 @@ public class AddChatPopup extends javax.swing.JDialog {
     }//GEN-LAST:event_searchMembersKeyReleased
 
     private void confirmButtonActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_confirmButtonActionPerformed
+        addMembers(evt);
+    }//GEN-LAST:event_confirmButtonActionPerformed
+
+    public JPanel getUsersList() {
+        return usersList;
+    }
+
+    public void addMembers(ActionEvent e) {
         int toggleCount = 0;
         //so if its one i know who to init message with
         JToggleButton currentButton = null;
@@ -237,7 +238,7 @@ public class AddChatPopup extends javax.swing.JDialog {
                 currentButton = current;
             }
         }
-        
+
         if (toggleCount == 0 || currentButton == null) {
             return;
         }
@@ -259,7 +260,7 @@ public class AddChatPopup extends javax.swing.JDialog {
             }
         }
         this.dispose();
-    }//GEN-LAST:event_confirmButtonActionPerformed
+    }
 
     /**
      * @param args the command line arguments
@@ -274,7 +275,7 @@ public class AddChatPopup extends javax.swing.JDialog {
 
         /* Create and display the dialog */
         java.awt.EventQueue.invokeLater(() -> {
-            AddChatPopup dialog = new AddChatPopup(new javax.swing.JFrame(), true, null, null, null, null);
+            AddChatPopup dialog = new AddChatPopup(new javax.swing.JFrame(), true, null, null);
             dialog.addWindowListener(new java.awt.event.WindowAdapter() {
                 @Override
                 public void windowClosing(java.awt.event.WindowEvent e) {
@@ -283,6 +284,14 @@ public class AddChatPopup extends javax.swing.JDialog {
             });
             dialog.setVisible(true);
         });
+    }
+
+    public JScrollPane getUsersScrollPane() {
+        return usersScrollPane;
+    }
+    
+    public JButton getConfirmButton(){
+        return confirmButton;
     }
 
     // Variables declaration - do not modify//GEN-BEGIN:variables
