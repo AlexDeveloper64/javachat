@@ -116,6 +116,24 @@ public class DihCordClient {
 
         os.flush();
 
+        //verifing identity
+        int challengeLength = is.readInt();
+        byte[] encryptedChallenge = new byte[challengeLength];
+        is.readFully(encryptedChallenge);
+        //decrypt challenge
+        byte[] challenge = heu.hybridDecrypt(keypair.getPrivate(), heu.createPackage(EncryptionUtil.Pckg.TYPE_HYBRID, encryptedChallenge));
+        //return challenge to the server
+        os.writeInt(challenge.length);
+        os.write(challenge);
+        
+        //is it accepted?
+        byte accepted = is.readByte();
+        if (accepted == 0) {
+            JOptionPane.showMessageDialog(null, "Connection Refused: Key Verification Mismatch.");
+        } else if (accepted == 2) {
+            JOptionPane.showMessageDialog(null, "Connection Refused: Name Already Registered.");
+        }
+        
         //get data back from the server (version, name and whatever else I add before starting the listener)
         serverName = is.readUTF(); //name
         serverVersion = is.readUTF(); //version

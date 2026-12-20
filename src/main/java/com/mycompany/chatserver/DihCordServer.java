@@ -11,10 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
 import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
+import java.security.SecureRandom;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -22,7 +24,7 @@ import java.util.logging.Logger;
 public class DihCordServer {
 
     String SERVER_NAME = "Test";
-    String SERVER_VERSION = "1.0";
+    String SERVER_VERSION = "2.0";
     EncryptionUtil eu = new EncryptionUtil();
 
     private ServerSocket ss;
@@ -36,8 +38,13 @@ public class DihCordServer {
     HashMap<String, String> nameIPMap = new HashMap<>();
     //Hashmap to match IP to name (like the opposite of the above one)
     HashMap<String, String> ipNameMap = new HashMap<>();
-    //member list with index to return to thing + one to return only new members
+    //member list with index (total members on the server online + offline)
     ArrayList<String> names = new ArrayList<>();
+
+    //online and offline members
+    ArrayList<String> offlineNames = new ArrayList<>();
+    ArrayList<String> onlineNames = new ArrayList<>();
+
     //group maps
     HashMap<String, String[]> groupIDMembersMap = new HashMap<>();
     HashMap<String, String> groupIDOwnerMap = new HashMap<>();
@@ -45,10 +52,9 @@ public class DihCordServer {
     public DihCordServer(int port) throws Exception {
         ss = new ServerSocket(port);
         //group stuff
-        
 
         int groupID[] = {0};
-        //Thread system, 1 thread per socket
+        //Thread system, 1 thread per socket, each thread is all the logic for the socket
         class SocketListener extends Thread {
 
             private static ArrayList<SocketListener> instances = new ArrayList<>();
@@ -181,9 +187,9 @@ public class DihCordServer {
                                 i.close();
                                 return;
                             }
-                            
+
                             //save owner
-                            groupIDOwnerMap.put(groupID[0]+"", getUsernameFromSocket(i));
+                            groupIDOwnerMap.put(groupID[0] + "", getUsernameFromSocket(i));
 
                             for (String str : membersArr) {
                                 if (nameIPMap.containsKey(str)) {
@@ -300,7 +306,7 @@ public class DihCordServer {
                                 System.out.println("non member tried to send to group");
                                 return;
                             }
-                            
+
                             System.out.println("Writing message 6 to: " + Arrays.toString(groupIDMembersMap.get(groupID)));
 
                             ArrayList<String> originalMembers = new ArrayList(Arrays.asList(groupIDMembersMap.get(groupID)));
@@ -326,14 +332,13 @@ public class DihCordServer {
 
                             //to ensure owner adds group
                             //TODO ensure client side verificaiton for member adding
-                            
                             //checks if user is owner 
-                            if (removedMembers.size()>1 && !getUsernameFromSocket(i).equals(groupIDOwnerMap.get(groupID))) {
+                            if (removedMembers.size() > 1 && !getUsernameFromSocket(i).equals(groupIDOwnerMap.get(groupID))) {
                                 System.out.println("Non owner removing members");
                                 return;
                             }
                             //allows non owners to leave
-                            if (!removedMembers.isEmpty() && !removedMembers.getFirst().equals(getUsernameFromSocket(i))){
+                            if (!removedMembers.isEmpty() && !removedMembers.getFirst().equals(getUsernameFromSocket(i))) {
                                 System.out.println("Non owner removing 1 member but not self");
                                 return;
                             }
@@ -342,8 +347,7 @@ public class DihCordServer {
                                 System.out.println("Non owner adding members");
                                 return;
                             }
-                            
-                            
+
                             addedMembers.addAll(originalMembers);
                             System.out.println("Added Members: " + addedMembers);
 
@@ -378,7 +382,12 @@ public class DihCordServer {
                     nameIPMap.remove(socketName);
                     ipNameMap.remove(socketIP);
                     names.remove(socketName);
+                    offlineNames.add(socketName); //add offline socket to the offline names list
+                    onlineNames.remove(socketName);
+
                     instances.remove(this); //remove myself from all the other instances
+
+                    System.out.println("Offline: " + offlineNames);
 
                     groupIDMembersMap.forEach((groupID, members) -> { //loop through every group
                         if (Arrays.stream(members).anyMatch((x) -> {//check if members in group contain my name
@@ -429,24 +438,69 @@ public class DihCordServer {
                         DataInputStream is = new DataInputStream(s.getInputStream());
                         DataOutputStream os = new DataOutputStream(s.getOutputStream());
 
-                        //put IP
-                        ipSocketMap.put(s.getInetAddress().getHostAddress() + ":" + s.getPort() + "", s);
-
-                        //put name
+                        //---receiving user data from the socket (reading)---
+                        //get name
                         byte[] username = new byte[30];
                         is.readFully(username);
-                        String usernameUTF = new String(username, StandardCharsets.UTF_8).replace("\0", "");
-                        nameIPMap.put(usernameUTF, s.getInetAddress().getHostAddress() + ":" + s.getPort() + ""); //both so you can get
-                        ipNameMap.put(s.getInetAddress().getHostAddress() + ":" + s.getPort(), usernameUTF);//ip from name and name from ip
-                        names.add(usernameUTF);//add to names
+                        String usernameUTF = new String(username, StandardCharsets.UTF_8).replace("\0", ""); //FIXME use .readUTF
 
-                        //put public key
+                        //TODO add joining authentication for returning sockets
+                        System.out.println("Online Names: " + onlineNames);
+
+                        //get public key
                         int keyLength = is.readInt();
                         byte[] key = new byte[keyLength];
                         is.readFully(key);
-                        PublicKey temp = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(key));
-                        ipKeyMap.put(s.getInetAddress().getHostAddress() + ":" + s.getPort() + "", temp);
+                        PublicKey tempKey = KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(key));
+                        
+                        //verification
+                        byte[] challenge = new byte[32];
+                        new SecureRandom().nextBytes(challenge);
+                        //encrypt challenge with pub key
+                        byte[] encryptedChallenge = eu.hybridEncrypt(tempKey, challenge).pack(); //use stored key if user exists or shared key if not
+                        //write challenge
+                        os.writeInt(encryptedChallenge.length);
+                        os.write(encryptedChallenge);
+                        //read response
+                        int returnedChallengeL = is.readInt();
+                        byte[] returnedChallenge = new byte[returnedChallengeL];
+                        is.readFully(returnedChallenge);
+                        
+                        //verify keypair matches
+                        if (Arrays.equals(returnedChallenge, challenge)) {
+                            System.out.println("Private and Public Key Match");
+                        } else {
+                            System.out.println("Client: " + usernameUTF + " failed (Key mismatch). Rejecting..");
+                            os.writeByte(0); //mismatch
+                            s.close();
+                            continue;
+                        }
+                        //verify name matches key if name exists
+                        if (nameIPMap.containsKey(usernameUTF)) {
+                            String ip = nameIPMap.get(usernameUTF);
+                            if (!Arrays.equals(tempKey.getEncoded(), ipKeyMap.get(ip).getEncoded())) {
+                                System.out.println("Name: " + usernameUTF + " already exists.");
+                                os.writeByte(2); //bad name
+                                s.close();
+                                continue;
+                            }
+                        }
+                        os.writeByte(1); //success
+                        
+                        //all the putting once the socket is verified
+                        //put IP 
+                        ipSocketMap.put(s.getInetAddress().getHostAddress() + ":" + s.getPort() + "", s);
+                        //put name
+                        nameIPMap.put(usernameUTF, s.getInetAddress().getHostAddress() + ":" + s.getPort() + ""); //both so you can get
+                        ipNameMap.put(s.getInetAddress().getHostAddress() + ":" + s.getPort(), usernameUTF);//ip from name and name from ip
+                        names.add(usernameUTF);//add to names
+                        //put online member
+                        onlineNames.add(usernameUTF);
+                        offlineNames.remove(usernameUTF);
+                        //put pub key
+                        ipKeyMap.put(s.getInetAddress().getHostAddress() + ":" + s.getPort() + "", tempKey);
 
+                        //---sending data to the socket (writing)---
                         //return server name
                         os.writeUTF(SERVER_NAME);
                         //write server version
@@ -493,6 +547,8 @@ public class DihCordServer {
                         Thread.sleep(100);
                     } catch (InterruptedException | IOException | NoSuchAlgorithmException | InvalidKeySpecException ex) {
                         Logger.getLogger(DihCordServer.class.getName()).log(Level.SEVERE, null, ex);
+                    } catch (Exception ex) {
+                        System.getLogger(DihCordServer.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
                     }
                 }
             }

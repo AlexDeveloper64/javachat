@@ -11,6 +11,8 @@ import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.SignatureException;
+import java.security.spec.InvalidKeySpecException;
+import java.security.spec.KeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.logging.Level;
@@ -21,8 +23,11 @@ import javax.crypto.IllegalBlockSizeException;
 import javax.crypto.KeyGenerator;
 import javax.crypto.NoSuchPaddingException;
 import javax.crypto.SecretKey;
+import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
+import javax.swing.JOptionPane;
 
 public class EncryptionUtil {
 
@@ -113,6 +118,10 @@ public class EncryptionUtil {
         }
 
         //make into one byte array seperated by ,
+        /**
+         * Converts a package into a raw byte array with each field being separated by a ',' delimiter.
+         * @return 
+         */
         public byte[] pack() {
             byte delimiter = (byte) ',';
 
@@ -152,18 +161,43 @@ public class EncryptionUtil {
         }
     }
 
+    /**
+     * Creates a package based off of an AES key, initialization vector and encrypted data.
+     * @param aesKey The AES key used to encrypt data.
+     * @param iv The corresponding initialization vector. 
+     * @param data The encrypted data.
+     * @return 
+     */
+    
     public Pckg createPackage(byte[] aesKey, byte[] iv, byte[] data) {
         return new Pckg(Pckg.TYPE_HYBRID, aesKey, iv, data);
     }
 
+    /**
+     * Creates a package based off of an initialization vector and encrypted data.
+     * @param iv The initialization vector.
+     * @param data The encrypted data.
+     * @return 
+     */
     public Pckg createPackage(byte[] iv, byte[] data) {
         return new Pckg(Pckg.TYPE_AES, iv, data);
     }
 
+    /**
+     * Creates a package based off of raw byte data split by a ',' delimiter. 
+     * @param type Whether the package stores Hybrid Encrypted or AES Encrypted Data.
+     * @param raw The raw bytes to be interpreted into a package.
+     * @return 
+     */
     public Pckg createPackage(int type, byte[] raw) {
         return new Pckg(type, raw);
     }
 
+    /**
+     * Creates an AES key.
+     * @return
+     * @throws NoSuchAlgorithmException 
+     */
     public SecretKey createAESKey() throws NoSuchAlgorithmException {
         KeyGenerator aesKeyGen = KeyGenerator.getInstance("AES");
         aesKeyGen.init(256);
@@ -172,6 +206,12 @@ public class EncryptionUtil {
         return key;
     }
 
+    /**
+     * Uses a Private Key to sign a piece of data using SHA-256 and RSA.
+     * @param key The Private Key used for signing.
+     * @param data The data to be signed.
+     * @return 
+     */
     public byte[] sign(PrivateKey key, byte[] data) {
         try {
             Signature sig = Signature.getInstance("SHA256withRSA");
@@ -184,21 +224,112 @@ public class EncryptionUtil {
         }
         return null;
     }
-    
-    //using sha256 and signature class
-    public boolean checkSignedHash(PublicKey pubKey, byte[] data, byte[] signedHash){
+
+    /**
+     * Generates a randomized salt using the SecureRandom class with a preferred length in bytes.
+     * @param byteLength The length (in bytes) of the generated salt.
+     * @return 
+     */
+    public byte[] generateSalt(int byteLength) {
+        byte[] salt = new byte[byteLength];
+        new SecureRandom().nextBytes(salt);
+        return salt;
+    }
+
+    //with custom salt
+    /**
+     * Generates an AES-GCM secret key derived from a password and salt using PBKDF2.
+     * @param pass The user's password
+     * @param iterations The amount of iterations in the PBKDF algorithm
+     * @param keyLength The length of the generated key
+     * @param salt The randomized salt
+     * @return 
+     */
+    public SecretKey generateKeyFromPassword(char[] pass, int iterations, int keyLength, byte[] salt) {
         try {
-           Signature sig = Signature.getInstance("SHA256withRSA");
-           sig.initVerify(pubKey);
-           sig.update(data);
-           return sig.verify(signedHash);
-            
-        } catch (NoSuchAlgorithmException | InvalidKeyException | SignatureException  ex) {
+            KeySpec spec = new PBEKeySpec(pass, salt, iterations, keyLength);
+            SecretKeyFactory fac = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+            byte[] secretKeyBytes = fac.generateSecret(spec).getEncoded();
+
+            return new SecretKeySpec(secretKeyBytes, "AES");
+        } catch (NoSuchAlgorithmException | InvalidKeySpecException ex) {
+            System.getLogger(EncryptionUtil.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+        } finally {
+            Arrays.fill(pass, '\0');
+        }
+        return null;
+    }
+
+    //default settings
+    /**
+     * Generates an AES-GCM secret key derived from a password and salt using PBKDF2 and a default of 600 000 iterations and a 256 key length with an auto-generated salt. 
+     * @param pass The user's password.
+     * @return 
+     */
+    public SecretKey generateKeyFromPassword(char[] pass) {
+        try {
+            KeySpec spec = new PBEKeySpec(pass, generateSalt(16), 600000, 256);
+            SecretKeyFactory fac = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+            byte[] secretKeyBytes = fac.generateSecret(spec).getEncoded();
+
+            return new SecretKeySpec(secretKeyBytes, "AES");
+        } catch (NoSuchAlgorithmException | InvalidKeySpecException ex) {
+            System.getLogger(EncryptionUtil.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+        } finally {
+            Arrays.fill(pass, '\0');
+        }
+        return null;
+    }
+    //default+salt
+    /**
+     * Generates an AES-GCM secret key derived from a password and salt using PBKDF2 and a default of 600 000 iterations and a 256 key length. 
+     * @param pass The user's password
+     * @param salt The randomized salt
+     * @return 
+     */
+    public SecretKey generateKeyFromPassword(char[] pass, byte[] salt) {
+        try {
+            KeySpec spec = new PBEKeySpec(pass, salt, 600000, 256);
+            SecretKeyFactory fac = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
+            byte[] secretKeyBytes = fac.generateSecret(spec).getEncoded();
+
+            return new SecretKeySpec(secretKeyBytes, "AES");
+        } catch (NoSuchAlgorithmException | InvalidKeySpecException ex) {
+            System.getLogger(EncryptionUtil.class.getName()).log(System.Logger.Level.ERROR, (String) null, ex);
+        } finally {
+            Arrays.fill(pass, '\0');
+        }
+        return null;
+    }
+
+    //using sha256 and signature class
+    /**
+     * Checks an RSA signed SHA-256 hash against received data.
+     * @param pubKey The public key used in signing.
+     * @param data The received data to be checked.
+     * @param signedHash The signed hash of the data.
+     * @return 
+     */
+    public boolean checkSignedHash(PublicKey pubKey, byte[] data, byte[] signedHash) {
+        try {
+            Signature sig = Signature.getInstance("SHA256withRSA");
+            sig.initVerify(pubKey);
+            sig.update(data);
+            return sig.verify(signedHash);
+
+        } catch (NoSuchAlgorithmException | InvalidKeyException | SignatureException ex) {
             Logger.getLogger(EncryptionUtil.class.getName()).log(Level.SEVERE, null, ex);
         }
         return false;
     }
-    
+
+    /**
+     * Encrypts data using a provided AES key.
+     * @param aesKey The corresponding AES key.
+     * @param data The data being encrypted.
+     * @return
+     * @throws Exception 
+     */
     public Pckg aesEncrypt(SecretKey aesKey, byte[] data) throws Exception {
         byte[] iv = new byte[12];
         SecureRandom.getInstanceStrong().nextBytes(iv);
@@ -214,6 +345,18 @@ public class EncryptionUtil {
         return createPackage(iv64, encrypted64);
     }
 
+    /**
+     * Decrypts data using an AES key.
+     * @param aesKey The corresponding AES key.
+     * @param pckg The Package containing data
+     * @return
+     * @throws NoSuchAlgorithmException
+     * @throws NoSuchPaddingException
+     * @throws InvalidKeyException
+     * @throws InvalidAlgorithmParameterException
+     * @throws IllegalBlockSizeException
+     * @throws BadPaddingException 
+     */
     public byte[] aesDecrypt(SecretKey aesKey, Pckg pckg) throws NoSuchAlgorithmException, NoSuchPaddingException, InvalidKeyException, InvalidAlgorithmParameterException, IllegalBlockSizeException, BadPaddingException {
         GCMParameterSpec spec = new GCMParameterSpec(128, pckg.decIV());
 
@@ -225,6 +368,13 @@ public class EncryptionUtil {
     }
 
     //Make AES Key and encrypt it with RSA
+    /**
+     * Encrypts data with a generated AES key that is encrypted by an RSA public key to allow for secure data transmission and stored as a Package.
+     * @param rsaKey The public key used to encrypt data.
+     * @param data The data being encrypted.
+     * @return
+     * @throws Exception 
+     */
     public Pckg hybridEncrypt(PublicKey rsaKey, byte[] data) throws Exception {
 
         //Make key (256 cuz idk)
@@ -261,6 +411,13 @@ public class EncryptionUtil {
     }
 
     //do the opposite of what i just said the other thing did
+    /**
+     * Decrypts data using a secure package containing an encrypted AES key alongside corresponding encrypted data using an RSA private key.
+     * @param rsaKey The Private Key corresponding the the Public Key used in encryption.
+     * @param securePackage The Package holding the encrypted data
+     * @return
+     * @throws Exception 
+     */
     public byte[] hybridDecrypt(PrivateKey rsaKey, Pckg securePackage) throws Exception {
         byte[] encryptedAesKey = securePackage.decKey();
         byte[] iv = securePackage.decIV();
@@ -282,20 +439,21 @@ public class EncryptionUtil {
     }
 
     public static void main(String[] args) throws Exception {
-        KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
-        keyGen.initialize(3072);
-        KeyPair kp1 = keyGen.genKeyPair();
-        
         String data = "Hi guys!";
-        String data2 = "HI guys!";
-        
+        char[] pass = JOptionPane.showInputDialog("Enter pass").toCharArray();
+
         EncryptionUtil eu = new EncryptionUtil();
 
-        byte[] signedHash = eu.sign(kp1.getPrivate(), data.getBytes(StandardCharsets.UTF_8));
+        byte[] salt = eu.generateSalt(16);
+        SecretKey key = eu.generateKeyFromPassword(pass, 600000, 256, salt);
+
+        byte[] encrypt = eu.aesEncrypt(key, data.getBytes(StandardCharsets.UTF_8)).pack();
+
+        char[] pass2 = JOptionPane.showInputDialog("re-enter pass").toCharArray();
+        SecretKey key2 = eu.generateKeyFromPassword(pass2, 600000, 256, salt);
         
-        
-        System.out.println(eu.checkSignedHash(kp1.getPublic(), data2.getBytes(StandardCharsets.UTF_8), signedHash));
-        
+        byte[] decrypt = eu.aesDecrypt(key2, eu.createPackage(EncryptionUtil.Pckg.TYPE_AES, encrypt));
+        System.out.println(new String(decrypt, StandardCharsets.UTF_8));
     }
 
 }
